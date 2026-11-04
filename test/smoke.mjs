@@ -1209,6 +1209,18 @@ try {
           ['no repository, history asked for', at({ ...filledNamed, status: repoFailure, view: 'history' })],
           ['no repository, settings asked for', at({ ...filledNamed, status: repoFailure, view: 'settings' })],
           [
+            'a file with an image preview',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              // The list, not the review or the split plan, is what shows a pane.
+              review: null,
+              split: null,
+              open: { scope: 'staged', path: 'a.js' },
+              preview: { path: 'a.js', mime: 'image/png', size: 2048, url: 'blob:test' },
+            }),
+          ],
+          [
             'several repositories under one workspace',
             at({
               status: repoFailure,
@@ -1283,6 +1295,14 @@ try {
       'a folder without a repository shows the initialise card',
       noRepo.includes('notRepoHint') && noRepo.includes('notRepo'),
       noRepo.slice(0, 120),
+    );
+    const withPreview = screenFor('a file with an image preview');
+    // The walk collects TEXT, so this asserts on the caption the user reads, not
+    // on a class name that only exists in the tree.
+    check(
+      'a previewable file renders a preview with its caption',
+      withPreview.includes('previewCaption') && withPreview.includes('explain'),
+      withPreview.slice(0, 200),
     );
     const picker = screenFor('several repositories under one workspace');
     check(
@@ -1439,6 +1459,38 @@ try {
     seams(liveHistory.graph.rows.map((row) => row.geometry), liveHistory.graph.rows).length === 0,
     seams(liveHistory.graph.rows.map((row) => row.geometry), liveHistory.graph.rows),
   );
+
+  section('images and PDFs can be previewed');
+  // A PNG has no patch to read — git calls it binary — so the bytes are the review.
+  const previewRepo = join(sandbox, 'preview-repo');
+  await core.init({ cwd: previewRepo });
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03]);
+  writeFileSync(join(previewRepo, 'shot.png'), pngBytes);
+  writeFileSync(join(previewRepo, 'doc.pdf'), '%PDF-1.4\n');
+  writeFileSync(join(previewRepo, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  writeFileSync(join(previewRepo, 'notes.txt'), 'text\n');
+  mkdirSync(join(previewRepo, 'sub'), { recursive: true });
+
+  const shot = await core.readPreview({ cwd: previewRepo, path: 'shot.png' });
+  check('a PNG comes back typed and intact', shot.ok === true && shot.mime === 'image/png', shot.error ?? shot.mime);
+  check('its bytes round-trip exactly', shot.ok === true && Buffer.from(shot.base64, 'base64').equals(pngBytes), shot.size);
+  check('a PDF is typed as a PDF', (await core.readPreview({ cwd: previewRepo, path: 'doc.pdf' })).mime === 'application/pdf');
+  check('an SVG is typed as an image', (await core.readPreview({ cwd: previewRepo, path: 'logo.svg' })).mime === 'image/svg+xml');
+  check('a text file is refused', (await core.readPreview({ cwd: previewRepo, path: 'notes.txt' })).ok === false);
+  check(
+    'a path outside the repository is refused',
+    String((await core.readPreview({ cwd: previewRepo, path: '../../../etc/passwd' })).error).includes('escapes'),
+    (await core.readPreview({ cwd: previewRepo, path: '../../../etc/passwd' })).error,
+  );
+  check('a file that is not in the working tree says so', String((await core.readPreview({ cwd: previewRepo, path: 'gone.png' })).error).includes('working tree'), 'missing file');
+  check('a directory is refused', (await core.readPreview({ cwd: previewRepo, path: 'sub' })).ok === false);
+  const absoluteInside = await core.readPreview({ cwd: previewRepo, path: join(previewRepo, 'shot.png') });
+  check('an absolute path inside the repository works', absoluteInside.ok === true && absoluteInside.path === 'shot.png', absoluteInside.error);
+
+  // The cap is what keeps a huge screenshot from being base64'd through the panel.
+  writeFileSync(join(previewRepo, 'huge.png'), Buffer.alloc(Math.round(6.5 * 1024 * 1024), 1));
+  const huge = await core.readPreview({ cwd: previewRepo, path: 'huge.png' });
+  check('a file over the limit is refused with its size', huge.ok === false && String(huge.error).includes('preview limit'), huge.error);
 
   section('a workspace root can hold several repositories');
   // A directory holding several projects answers "not a repository" to every
@@ -2281,6 +2333,13 @@ try {
       lastShellRequest.sandboxPolicy?.sessionId === 'session-plain',
     lastShellRequest.sandboxPolicy,
   );
+
+  section('the panel can reach a preview');
+  sessionCwds['session-preview'] = join(sandbox, 'preview-repo');
+  const routed = (await ask('preview', { sessionId: 'session-preview', path: 'shot.png' })).body;
+  check('the route answers with the bytes', routed.value?.ok === true && typeof routed.value.base64 === 'string', routed.value?.error);
+  const routedBad = (await ask('preview', { sessionId: 'session-preview', path: 'notes.txt' })).body;
+  check('and refuses what it cannot render', routedBad.value?.ok === false, routedBad.value);
 
   section('the panel can be pointed at one of them');
   const containerDir = join(sandbox, 'bridge-workspace');
