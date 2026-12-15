@@ -3,7 +3,7 @@
 <p>
   <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
-  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.18.0-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.19.0-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
 </p>
@@ -42,7 +42,7 @@ Restart DSH once, refresh the page, then open **GitMate** from the sidebar's **+
 | Feature | What it does |
 | --- | --- |
 | **Commit message** | Generated from the staged diff. If you have already typed something, the button becomes *Refine draft*: the model keeps your intent and fills in the rest instead of replacing it. |
-| **Review before commit** | Reads the staged changes and reports only what would bite — a wrong result, a missed edge case, an unhandled error, a committed secret, debug output left in, a behaviour change with no test. Click a finding to open that file's diff. |
+| **Review before commit** | Reads the staged changes and reports only what would bite — a wrong result, a missed edge case, an unhandled error, a committed secret, debug output left in, a behaviour change with no test. Click a finding to **open that file's diff at the line, highlighted**; a reported line is checked against the diff — a line the hunk does not show loses its line number (the finding is kept), and the review header says how many. |
 | **Split this commit** | Divides the staged changes into commits that each stand on their own, with a message for each. The plan is a draft you can edit: rewrite any message, merge a group into the one above, remove one, ask for a new plan, commit one group at a time, or commit them all in order. Each commit leaves the other files staged. |
 | **Explain a change** | Two to five bullets on what a file's change does, so you can review without reading every line. |
 | **Image and PDF preview** | Images and PDFs have no patch to read — git reports them as binary — so opening one reads the **current working-tree file** and shows it: `png`/`jpg`/`jpeg`/`gif`/`webp`/`avif`/`bmp`/`ico`/`svg`/`pdf`. 6 MB per file, over which the panel says the size instead of forcing it through. Working tree only: the committed copy would have to come back through a shell as text and would be mangled, so a file that is only staged, or deleted, says plainly that there is nothing to preview. |
@@ -78,7 +78,7 @@ The panel's AI buttons and the fifteen tools call a model **only when you or an 
 ## Branches, history, remotes
 
 - **Branch selector** — switch, create, delete, and merge any branch into the checked-out one. A conflicted merge is reported with the files that need a decision, and can be aborted.
-- **Commit graph** — every branch and remote-tracking branch, not just this one. Strokes are computed on the Host and shipped with the data, so "the rows join up" is an assertion rather than something to eyeball. **Paging**: 40 commits per page, a *Load more commits* button below the list, up to 200, with the loaded count above the list. Two things make it hold:
+- **Commit graph** — every branch and remote-tracking branch, not just this one. Strokes are computed on the Host and shipped with the data, so "the rows join up" is an assertion rather than something to eyeball. **Paging**: 40 commits per page, a *Load more commits* button below the list, up to 200, with the loaded count above the list. **Filtering**: by path and author at the top (Enter or *Filter* applies, *Clear* restores the full list); an empty result says the filter is why. **Keyboard**: ↑/↓ move between commits. Two things make it hold:
 
 - **The straight runs are elements pinned to the row's bottom**, not coordinates inside a fixed-height box. A row's height is not fixed — expanding a commit makes it much taller — and a fixed box left a gap between every pair of rows, which is what made the tree look like it was floating.
 - **The graph column never exceeds 96 px**: with many branches the lanes narrow (6 px at 15 lanes, 4 px past 24), and lanes beyond 24 fold into the last column with a note above the list saying how many. Every commit still has a node, and the commit text is never pushed off the row. A **hide graph** switch above the list gives the text the whole row when you want it.
@@ -131,7 +131,7 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 - **Every tool call runs git under the calling session's permission mode**, with the deployment default only as a fallback. The panel's route has no session, so it passes no policy at all and leaves the choice to the Host.
 - **When git cannot run at all, the panel stops re-probing every five seconds.** `unavailable` is not transient: each probe re-attempts the same sandbox start-up, and on Windows a failed one has been observed to leave the whole run unable to write. It says so once and offers a retry instead of retriggering it.
 - **"git could not be run" and "this is not a repository" are different failures**, and the panel says which: the first gives the reason and a retry instead of inviting you to `git init` a repository that exists and merely cannot be read. An environment problem such as a sandbox that will not start is explained in one sentence, with the original cause kept.
-- **Model output is treated as untrusted input.** A review finding that names a file which is not staged is dropped; a split plan that does not cover every staged file is flagged; an answer that does not parse is shown as-is rather than reported as "nothing found".
+- **Model output is treated as untrusted input.** A review finding that names a file which is not staged is dropped; **a reported line is checked against the lines the diff actually shows** — one that is not there loses its line number (the finding is kept); a split plan that does not cover every staged file is flagged; an answer that does not parse is shown as-is rather than reported as "nothing found".
 - **Truncation is said plainly.** When the staged change exceeds `maxPromptBytes` the model sees only part of the patch. Generation, review, split, and explain all declare that in the prompt, and review and split say so in the panel — a review's empty result never reads as "the change is clean"; it says nothing was found in the part that was reviewed.
 - **Nothing is committed, pushed, or repaired automatically.** The AI features produce material for a decision, not the decision.
 
@@ -142,7 +142,7 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 - **History** is 40 commits per page, 200 at most; older commits are available through the `git_log` tool (`limit` 1–200) or the command line.
 - **Repository discovery** goes three levels deep, skips `node_modules`/`vendor`/`dist` and the like, lists at most 40, and only inside the session's directory.
 - **Large staged changes** above `maxPromptBytes` are only partly seen by the model; the prompts and the panel both say so. A review's empty result does not claim the change is clean.
-- **A review's `line` is not checked against the diff**: paths are filtered against the staged set, but line numbers are taken as given and may point at a line that does not exist.
+- **Review line numbers are checked only when the patch is whole**: when the patch was truncated the visible hunks are not the whole file, so lines are kept as given (the review header says the diff was cut).
 - **No hunk or line staging**, and no blame or bisect.
 - **The history and change lists** adapt to the sidebar width; with many branches the graph column is capped at 96 px and can be hidden.
 
@@ -156,7 +156,7 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 ## Development
 
 ```sh
-node test/smoke.mjs     # 704 assertions; runs real git, no DSH required
+node test/smoke.mjs     # 737 assertions; runs real git, no DSH required
 ```
 
 CI runs the same assertions on Node 22 and 24 (`.github/workflows/ci.yml`), and checks that the `npm pack` tarball contains `lib/` and `cordis.patch.yml` and no test files.

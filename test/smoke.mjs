@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { buildGraph, createGitCore, diffRows, graphGeometry, graphLaneWidth, quoteFor, shellQuote } from '../lib/git-core.js';
+import { buildGraph, createGitCore, diffNewLines, diffRows, graphGeometry, graphLaneWidth, quoteFor, shellQuote } from '../lib/git-core.js';
 import {
   buildUserPrompt,
   explainFileChange,
@@ -1093,6 +1093,12 @@ try {
         return;
       }
       if (Array.isArray(node)) { for (const child of node) walk(child, seen); return; }
+      if (typeof node.type === 'string') {
+        if (typeof node.props?.className === 'string') {
+          for (const name of node.props.className.split(/\s+/)) if (name !== '') seen.classes.add(name);
+        }
+        if (typeof node.props?.['data-line'] === 'string') seen.lines.add(node.props['data-line']);
+      }
       if (typeof node.type === 'function') {
         seen.count += 1;
         seen.names.add(node.type.name || 'anonymous');
@@ -1294,6 +1300,51 @@ try {
             }),
           ],
           [
+            'a file opened at a finding line',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              review: null,
+              split: null,
+              open: { scope: 'staged', path: 'a.js', line: 3 },
+              patch: {
+                ok: true,
+                flags: [],
+                files: [],
+                rows: [
+                  { kind: 'hunk', text: '@@ -1 +1,3 @@' },
+                  { kind: 'context', oldNo: 1, newNo: 1, text: 'keep' },
+                  { kind: 'add', newNo: 2, text: 'added' },
+                  { kind: 'add', newNo: 3, text: 'the line' },
+                ],
+              },
+            }),
+          ],
+          [
+            'a review with a dropped line',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              split: null,
+              review: {
+                ok: true,
+                findings: [{ path: 'a.js', line: null, severity: 'risk', what: 'w', fix: 'f' }],
+                dropped: 0,
+                linesDropped: 2,
+              },
+            }),
+          ],
+          [
+            'history filtered to nothing',
+            at({
+              ...filledNamed,
+              view: 'history',
+              history: { ok: true, head: oneCommit.hash, branch: 'main', graph: { laneCount: 1, rows: [], laneWidth: 11, maxLanes: 1 }, commits: [] },
+              historyFilter: { path: 'missing.txt', author: '' },
+              historyFilterDraft: { path: 'missing.txt', author: '' },
+            }),
+          ],
+          [
             'history with more commits to load',
             at({
               ...filledNamed,
@@ -1322,7 +1373,7 @@ try {
           stateOrder.length = 0;
           effectErrors.length = 0;
           overrides = patch;
-          const seen = { count: 0, errors: [], names: new Set(), text: [] };
+          const seen = { count: 0, errors: [], names: new Set(), text: [], classes: new Set(), lines: new Set() };
           walk(React.createElement(Panel, { sessionId: 's', usePanelInfo: () => ({ activePanelId: null }) }), seen);
           for (const name of seen.names) rendered.add(name);
           const bad = [...seen.errors, ...effectErrors.filter(Boolean)];
@@ -1333,14 +1384,15 @@ try {
 
     // What is actually on screen, by the keys the renderer was handed. A button
     // that opens a page the empty state covers is otherwise invisible to tests.
-    const screenFor = (label) => {
+    const renderFor = (label) => {
       stateOrder.length = 0;
       effectErrors.length = 0;
       overrides = scenarios.find(([name]) => name === label)[1];
-      const seen = { count: 0, errors: [], names: new Set(), text: [] };
+      const seen = { count: 0, errors: [], names: new Set(), text: [], classes: new Set(), lines: new Set() };
       walk(React.createElement(Panel, { sessionId: 's', usePanelInfo: () => ({ activePanelId: null }) }), seen);
-      return seen.text.join(' ');
+      return seen;
     };
+    const screenFor = (label) => renderFor(label).text.join(' ');
     // `notRepo` alone is not the card: the hero shows it as the branch breadcrumb
     // for any non-repository. The card's own sentence is what distinguishes them.
     const noRepo = screenFor('no repository');
@@ -1383,6 +1435,37 @@ try {
       'a split of a cut diff says the plan came from paths and counts',
       truncatedSplit.includes('splitDiffTruncated'),
       truncatedSplit.slice(0, 200),
+    );
+    const anchoredScreen = renderFor('a file opened at a finding line');
+    check(
+      'opening a finding highlights its line in the patch',
+      anchoredScreen.classes.has('dsg-drow-target') && anchoredScreen.lines.size === 1 && anchoredScreen.lines.has('3'),
+      [...anchoredScreen.lines],
+    );
+    const droppedLineReview = screenFor('a review with a dropped line');
+    check('a line the diff does not show is reported as dropped', droppedLineReview.includes('reviewLinesDropped'), droppedLineReview.slice(0, 200));
+    const emptyFiltered = screenFor('history filtered to nothing');
+    check(
+      'a filter that matches nothing says so and offers to clear it',
+      emptyFiltered.includes('noMatches') && emptyFiltered.includes('clearFilter') && !emptyFiltered.includes('noCommits'),
+      emptyFiltered.slice(0, 200),
+    );
+    const plainHistory = screenFor('the history view');
+    check('the history view offers a filter', plainHistory.includes('applyFilter') && !plainHistory.includes('clearFilter'), plainHistory.slice(0, 160));
+    const panelText = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
+    check('arrow keys move between commits', panelText.includes("event.key !== 'ArrowDown' && event.key !== 'ArrowUp'"));
+    check(
+      'toasts are announced to assistive tech',
+      panelText.includes("className: 'dsg-toasts', role: 'status', 'aria-live': 'polite'") &&
+        panelText.includes("dsg-note-error', role: 'alert'"),
+    );
+    check(
+      'tooltips also appear on keyboard focus',
+      panelText.includes('onFocus: show') && panelText.includes("className: 'dsg-tip', role: 'tooltip'"),
+    );
+    check(
+      'the filter inputs are labelled',
+      panelText.includes("'aria-label': t('filterPath')") && panelText.includes("'aria-label': t('filterAuthor')"),
     );
     const moreHistory = screenFor('history with more commits to load');
     check(
@@ -1643,6 +1726,50 @@ try {
   writeFileSync(join(previewRepo, 'huge.png'), Buffer.alloc(Math.round(6.5 * 1024 * 1024), 1));
   const huge = await core.readPreview({ cwd: previewRepo, path: 'huge.png' });
   check('a file over the limit is refused with its size', huge.ok === false && String(huge.error).includes('preview limit'), huge.error);
+
+  section('history can be filtered by path and author');
+  const filterRepo = join(sandbox, 'history-filter-repo');
+  await core.init({ cwd: filterRepo });
+  await core.config({ cwd: filterRepo, action: 'set', key: 'user.name', value: 'Alice' });
+  await core.config({ cwd: filterRepo, action: 'set', key: 'user.email', value: 'alice@example.com' });
+  writeFileSync(join(filterRepo, 'alpha.txt'), 'a\n');
+  await core.commit({ cwd: filterRepo, all: true, message: 'feat: add alpha' });
+  await core.config({ cwd: filterRepo, action: 'set', key: 'user.name', value: 'Bob' });
+  await core.config({ cwd: filterRepo, action: 'set', key: 'user.email', value: 'bob@example.com' });
+  writeFileSync(join(filterRepo, 'alpha.txt'), 'a2\n');
+  writeFileSync(join(filterRepo, 'beta.txt'), 'b\n');
+  await core.commit({ cwd: filterRepo, all: true, message: 'fix: touch alpha and beta' });
+  await core.config({ cwd: filterRepo, action: 'set', key: 'user.name', value: 'Alice' });
+  await core.config({ cwd: filterRepo, action: 'set', key: 'user.email', value: 'alice@example.com' });
+  writeFileSync(join(filterRepo, 'gamma.txt'), 'g\n');
+  await core.commit({ cwd: filterRepo, all: true, message: 'docs: add gamma' });
+
+  const wholeHistory = await core.history({ cwd: filterRepo, limit: 10 });
+  check('unfiltered history sees every commit', wholeHistory.commits.length === 3, wholeHistory.commits.map((commit) => commit.subject));
+  const byPath = await core.history({ cwd: filterRepo, limit: 10, path: 'alpha.txt' });
+  check(
+    'a path filter keeps the commits that touch it',
+    byPath.ok === true && byPath.commits.map((commit) => commit.subject).join(',') === 'fix: touch alpha and beta,feat: add alpha',
+    byPath.commits.map((commit) => commit.subject),
+  );
+  check('and reports the filter it used', byPath.filters?.path === 'alpha.txt', byPath.filters);
+  const byAuthor = await core.history({ cwd: filterRepo, limit: 10, author: 'Bob' });
+  check(
+    'an author filter keeps that author',
+    byAuthor.ok === true && byAuthor.commits.length === 1 && byAuthor.commits[0].subject === 'fix: touch alpha and beta',
+    byAuthor.commits.map((commit) => commit.subject),
+  );
+  const byBoth = await core.history({ cwd: filterRepo, limit: 10, path: 'beta.txt', author: 'Bob' });
+  check('filters combine', byBoth.ok === true && byBoth.commits.length === 1, byBoth.commits.map((commit) => commit.subject));
+  const noMatch = await core.history({ cwd: filterRepo, limit: 10, path: 'beta.txt', author: 'Alice' });
+  check('a filter that matches nothing is empty, not an error', noMatch.ok === true && noMatch.commits.length === 0, noMatch);
+  check('a path outside the repository is refused', (await core.history({ cwd: filterRepo, path: '../../etc' })).ok === false, 'escape');
+  check('the repository root is not a path filter', (await core.history({ cwd: filterRepo, path: '.' })).ok === false, 'root');
+  const cutHistory = await core.history({ cwd: filterRepo, limit: 2 });
+  check('a limit-cut history leaves no lane waiting past the end', cutHistory.graph.rows.at(-1).after.length === 0, cutHistory.graph.rows.at(-1));
+  check('and a filtered history leaves none either', byPath.graph.rows.at(-1).after.length === 0, byPath.graph.rows.at(-1));
+  const knownGraph = buildGraph([{ hash: 'b', parents: ['a'] }], new Set(['b']));
+  check('a parent outside the known set is not tracked', knownGraph.rows[0].after.length === 0 && knownGraph.laneCount === 1, knownGraph);
 
   section('a workspace root can hold several repositories');
   // A directory holding several projects answers "not a repository" to every
@@ -2528,6 +2655,87 @@ try {
   check('a split of a cut diff reports the diff was cut', cutPlan.ok === true && cutPlan.diffTruncated === true, cutPlan);
   check('and a complete split is not marked cut', splitPlan.diffTruncated === false, splitPlan.diffTruncated);
 
+  section('a review finding may only point at lines the diff shows');
+  const lineRanges = diffNewLines(
+    [
+      'diff --git a/app.js b/app.js',
+      '--- a/app.js',
+      '+++ b/app.js',
+      '@@ -1,3 +1,4 @@',
+      ' const a = 1;',
+      '-const b = 2;',
+      '+const b = 3;',
+      '+const c = 4;',
+      ' export default a;',
+      'diff --git a/gone.txt b/gone.txt',
+      'deleted file mode 100644',
+      '--- a/gone.txt',
+      '+++ /dev/null',
+      '@@ -1,2 +0,0 @@',
+      '-old',
+      '-lines',
+      'diff --git a/tricky.js b/tricky.js',
+      '--- a/tricky.js',
+      '+++ b/tricky.js',
+      '@@ -1,2 +1,2 @@',
+      '---- removed line that looks like a header',
+      '+++ added line that looks like a header',
+      ' keep',
+    ].join('\n'),
+  );
+  check('the hunk new-side lines become one range', JSON.stringify(lineRanges.get('app.js')) === '[[1,4]]', [...lineRanges.entries()]);
+  check('a deleted file has no new lines to point at', !lineRanges.has('gone.txt'), [...lineRanges.keys()]);
+  check('hunk text that looks like a file header is not treated as one', JSON.stringify(lineRanges.get('tricky.js')) === '[[1,2]]', [...lineRanges.entries()]);
+
+  const anchored = normalizeFindings(
+    JSON.stringify([
+      { path: 'app.js', line: 4, what: 'kept line', fix: 'f' },
+      { path: 'app.js', line: 99, what: 'invented line', fix: 'f' },
+      { path: 'gone.txt', line: 1, what: 'deleted file', fix: 'f' },
+    ]),
+    ['app.js', 'gone.txt'],
+    { lineRanges },
+  );
+  check('a line the diff shows is kept', anchored.findings[0].line === 4, anchored.findings[0]);
+  check('a line the diff does not show loses its line', anchored.findings[1].line === null, anchored.findings[1]);
+  check('but the finding itself is kept, not dropped', anchored.findings.length === 3 && anchored.dropped === 0, anchored);
+  check('and the count of dropped lines is reported', anchored.linesDropped === 2, anchored.linesDropped);
+  check(
+    'lines are left alone when no ranges are supplied',
+    normalizeFindings('[{"path":"a.js","line":99,"what":"x"}]', ['a.js']).findings[0].line === 99,
+  );
+
+  // End to end: a real staged patch, and a review that invents a line number.
+  const lineRepo = join(sandbox, 'review-line-repo');
+  await core.init({ cwd: lineRepo });
+  for (const [key, value] of [['user.name', 'Line User'], ['user.email', 'line@example.com']]) {
+    await core.config({ cwd: lineRepo, action: 'set', key, value });
+  }
+  writeFileSync(join(lineRepo, 'one.js'), 'const a = 1;\n');
+  await core.commit({ cwd: lineRepo, all: true, message: 'chore: seed' });
+  writeFileSync(join(lineRepo, 'one.js'), 'const a = 1;\nconst b = 2;\n');
+  await core.stage({ cwd: lineRepo, action: 'add', paths: ['one.js'] });
+  const lineBundle = await core.changeBundle({ cwd: lineRepo });
+  const inventedLine = await reviewStagedChanges({
+    llm: reviewLlm('[{"path":"one.js","line":90,"what":"bad","fix":"do"}]'),
+    route: reviewRoute,
+    bundle: lineBundle,
+  });
+  check('a real review drops an invented line', inventedLine.ok === true && inventedLine.findings[0].line === null && inventedLine.linesDropped === 1, inventedLine);
+  const inventedOnValid = await reviewStagedChanges({
+    llm: reviewLlm('[{"path":"one.js","line":2,"what":"bad","fix":"do"}]'),
+    route: reviewRoute,
+    bundle: lineBundle,
+  });
+  check('and keeps a line the hunk shows', inventedOnValid.findings[0].line === 2 && inventedOnValid.linesDropped === 0, inventedOnValid);
+  // A cut patch only shows some hunks, so its ranges cannot judge the rest.
+  const cutLine = await reviewStagedChanges({
+    llm: reviewLlm('[{"path":"reviewed.js","line":99,"what":"bad","fix":"do"}]'),
+    route: reviewRoute,
+    bundle: cutBundle,
+  });
+  check('a cut patch does not cause lines to be dropped', cutLine.findings[0].line === 99 && cutLine.linesDropped === 0, cutLine);
+
   section('the panel runs git under its own session\'s permission');
   // Every panel endpoint falls back to the deployment default without this — and
   // on a Windows host whose `workspace-write` runner cannot start, that made the
@@ -2566,6 +2774,23 @@ try {
       lastShellRequest.sandboxPolicy?.sessionId === 'session-plain',
     lastShellRequest.sandboxPolicy,
   );
+
+  section('the panel can filter history through its route');
+  sessionCwds['session-filter'] = join(sandbox, 'history-filter-repo');
+  const routedPath = (await ask('history', { sessionId: 'session-filter', limit: 10, path: 'alpha.txt' })).body;
+  check(
+    'the route forwards a path filter',
+    routedPath.value?.ok === true && routedPath.value.commits.length === 2 && routedPath.value.filters?.path === 'alpha.txt',
+    routedPath.value?.commits?.map((commit) => commit.subject),
+  );
+  const routedAuthor = (await ask('history', { sessionId: 'session-filter', limit: 10, author: 'Alice' })).body;
+  check(
+    'the route forwards an author filter',
+    routedAuthor.value?.ok === true && routedAuthor.value.commits.length === 2,
+    routedAuthor.value?.commits?.map((commit) => commit.subject),
+  );
+  const routedEscape = (await ask('history', { sessionId: 'session-filter', path: '../../etc' })).body;
+  check('and refuses a path that escapes the repository', routedEscape.value?.ok === false, routedEscape.value);
 
   section('the panel can reach a preview');
   sessionCwds['session-preview'] = join(sandbox, 'preview-repo');
