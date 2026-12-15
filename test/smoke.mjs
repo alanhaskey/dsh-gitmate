@@ -21,6 +21,7 @@ import {
   normalizeExplanation,
   normalizeIgnorePatterns,
   resolveRoute,
+  runTextCallWithRetry,
   suggestIgnorePatterns,
 } from '../lib/messages.js';
 import { createHostText as hostText, MESSAGES as HOST_MESSAGES } from '../lib/text.js';
@@ -1041,6 +1042,17 @@ try {
       memo: (component) => component,
     };
 
+    // Keep the originals: a neutralised timer that outlives this block silently
+    // hangs any later test that awaits one (it did — a retry's 400 ms delay).
+    const realTimers = {
+      setInterval: globalThis.setInterval,
+      clearInterval: globalThis.clearInterval,
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+      requestAnimationFrame: globalThis.requestAnimationFrame,
+      cancelAnimationFrame: globalThis.cancelAnimationFrame,
+      fetch: globalThis.fetch,
+    };
     globalThis.setInterval = () => 0;
     globalThis.clearInterval = () => {};
     globalThis.setTimeout = () => 0;
@@ -1330,6 +1342,10 @@ try {
         check('the file rows render', rendered.has('FileRow'), [...rendered].sort());
         check('the diff renderer renders', rendered.has('DiffBody'), [...rendered].sort());
         check('the commit graph renders', rendered.has('GraphCell') || rendered.has('GraphRow'), [...rendered].sort());
+
+        // Restore what this block borrowed, so a later test that awaits a timer
+        // is not handed a no-op `setTimeout` and left hanging.
+        Object.assign(globalThis, realTimers);
       }
 
 
@@ -2181,6 +2197,73 @@ try {
   check('reports the state after undoing', undone.value.staged >= 1, undone.value);
   const restored = (await ask('commit', { sessionId: 'session-panel', message: 'feat(panel): add the panel entry' })).body;
   check('re-commits what was undone', restored.ok === true && restored.value.ok === true, restored.value);
+
+  section('a transport failure is retried once, and its cause is named');
+  // DSH 2.0.27 wraps anything that goes wrong below the adapter as TRANSPORT and
+  // keeps the real reason in `cause` — a reset socket, a refused connection. The
+  // plugin used to retry only empty answers and print only "transport failed", so
+  // a one-second blip became "message generation failed" with nothing in it.
+  const modelRoute = { provider: 'test', model: 'test-model' };
+  const say = async function* (text) {
+    yield { type: 'text-delta', index: 0, text };
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  };
+  const failing = (code, cause) => {
+    let calls = 0;
+    return {
+      get calls() {
+        return calls;
+      },
+      stream: async function* () {
+        calls += 1;
+        const error = new Error('DeepSeek Messages transport failed');
+        error.code = code;
+        error.cause = new Error(cause);
+        throw error;
+      },
+    };
+  };
+  const flakes = (code, cause) => {
+    let calls = 0;
+    return {
+      get calls() {
+        return calls;
+      },
+      stream: async function* () {
+        calls += 1;
+        if (calls === 1) {
+          const error = new Error('DeepSeek Messages transport failed');
+          error.code = code;
+          error.cause = new Error(cause);
+          throw error;
+        }
+        yield* say('recovered');
+      },
+    };
+  };
+  const callOptions = (llm) => ({
+    llm,
+    route: modelRoute,
+    system: 's',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+    maxTokens: 200,
+    normalize: (text) => text,
+    emptyError: 'the model returned nothing',
+  });
+
+  const transient = flakes('TRANSPORT', 'read ECONNRESET');
+  const retriedAnswer = await runTextCallWithRetry(callOptions(transient));
+  check('a TRANSPORT blip is retried once', retriedAnswer.ok === true && transient.calls === 2, { calls: transient.calls, error: retriedAnswer.error });
+  check('and the answer is the retried one', retriedAnswer.message === 'recovered', retriedAnswer);
+
+  const permanent = failing('AUTH', '401 invalid api key');
+  const authAnswer = await runTextCallWithRetry(callOptions(permanent));
+  check('a credential failure is not retried', authAnswer.ok === false && permanent.calls === 1, permanent.calls);
+  check('but its code and cause are named', authAnswer.error.includes('AUTH') && authAnswer.error.includes('401 invalid api key'), authAnswer.error);
+  check('and the message still says what failed', authAnswer.error.startsWith('message generation failed: DeepSeek Messages transport failed'), authAnswer.error);
+
+  const timeoutFlake = flakes('TIMEOUT', 'MESSAGES_IDLE');
+  check('a timeout is retried too', (await runTextCallWithRetry(callOptions(timeoutFlake))).ok === true && timeoutFlake.calls === 2, timeoutFlake.calls);
 
   section('review findings are checked against what was staged');
   const keptFinding = normalizeFindings(
