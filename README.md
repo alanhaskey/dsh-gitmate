@@ -46,6 +46,7 @@ Buttons that call a model are marked **AI**. Every generation uses the session's
 - **Commit graph** — every branch and remote-tracking branch, not just this one. Strokes are computed on the Host and shipped with the data, so "the rows join up" is an assertion rather than something to eyeball. Two things make it hold:
 
 - **The straight runs are elements pinned to the row's bottom**, not coordinates inside a fixed-height box. A row's height is not fixed — expanding a commit makes it much taller — and a fixed box left a gap between every pair of rows, which is what made the tree look like it was floating.
+- **The graph column never exceeds 96 px**: with many branches the lanes narrow (6 px at 15 lanes, 4 px past 24), and lanes beyond 24 fold into the last column with a note above the list saying how many. Every commit still has a node, and the commit text is never pushed off the row. A **hide graph** switch above the list gives the text the whole row when you want it.
 - **When several lanes wait for the same commit, all but the claimed one are released.** Otherwise they keep waiting for a commit already emitted and drag a line to the bottom with no commit on it — the other half of the floating look.
 
 A branch opening here starts **below** the node and one converging here arrives **above** it, each joined to the node by a curve; one hue carries three weights — the commit's own line, the branch curves, and the lanes merely passing through. Expand a commit for its full message, the files it touched, and what you can do to it: rewind, revert, cherry-pick, rebase, or tag. Click a changed file to see its diff inside that commit.
@@ -101,7 +102,7 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 ## Development
 
 ```sh
-node test/smoke.mjs     # 653 assertions; runs real git, no DSH required
+node test/smoke.mjs     # 666 assertions; runs real git, no DSH required
 ```
 
 ```

@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { buildGraph, createGitCore, diffRows, graphGeometry, quoteFor, shellQuote } from '../lib/git-core.js';
+import { buildGraph, createGitCore, diffRows, graphGeometry, graphLaneWidth, quoteFor, shellQuote } from '../lib/git-core.js';
 import {
   buildUserPrompt,
   explainFileChange,
@@ -1348,6 +1348,73 @@ try {
         Object.assign(globalThis, realTimers);
       }
 
+
+  section('a many-branch graph cannot push the text out of the row');
+  // A fork has lanes for every branch tip. At eleven pixels each, fifteen of them
+  // took 165 px of a 300 px panel and the commit text had nowhere to go.
+  check('a few lanes stay full width', graphLaneWidth(1) === 11 && graphLaneWidth(8) === 11, graphLaneWidth(8));
+  check('many lanes get narrower', graphLaneWidth(15) === 6, graphLaneWidth(15));
+  check('and never narrower than readable', graphLaneWidth(60) === 4, graphLaneWidth(60));
+  const widest = [1, 2, 5, 8, 12, 15, 20, 24, 30, 60].map((lanes) => Math.min(lanes, 24) * graphLaneWidth(lanes));
+  check('the column never exceeds 96 px', Math.max(...widest) <= 96, widest);
+  check('which is under a third of a narrow panel', Math.max(...widest) / 300 < 0.33, widest);
+
+  // The payload carries the choice, so the panel draws exactly what was measured.
+  const wideRepo = join(sandbox, 'wide-graph-repo');
+  await core.init({ cwd: wideRepo });
+  for (const [key, value] of [['user.name', 'Wide User'], ['user.email', 'wide@example.com']]) {
+    await core.config({ cwd: wideRepo, action: 'set', key, value });
+  }
+  writeFileSync(join(wideRepo, 'base.txt'), 'base\n');
+  await core.commit({ cwd: wideRepo, all: true, message: 'chore: base' });
+  for (let branch = 0; branch < 14; branch += 1) {
+    // Back to main first: creating the next topic while the previous one is checked
+    // out builds a chain of branches, not a fork, and a chain is one lane.
+    await core.branch({ cwd: wideRepo, action: 'switch', name: 'main' });
+    const created = await core.branch({ cwd: wideRepo, action: 'create', name: `topic${branch}` });
+    if (created.ok !== true) throw new Error(`fixture: could not create topic${branch}: ${created.error}`);
+    await core.branch({ cwd: wideRepo, action: 'switch', name: `topic${branch}` });
+    writeFileSync(join(wideRepo, `topic${branch}.txt`), `${branch}\n`);
+    await core.commit({ cwd: wideRepo, all: true, message: `feat: topic ${branch}` });
+  }
+  await core.branch({ cwd: wideRepo, action: 'switch', name: 'main' });
+  const wideHistory = await core.history({ cwd: wideRepo, limit: 40 });
+  check('a real fork-wide history reports its lane width', typeof wideHistory.graph.laneWidth === 'number', wideHistory.graph.laneWidth);
+  check('fifteen lanes cost at most 96 px', wideHistory.graph.maxLanes * wideHistory.graph.laneWidth <= 96, {
+    lanes: wideHistory.graph.maxLanes,
+    width: wideHistory.graph.laneWidth,
+  });
+  check('the graph is still many lanes wide', wideHistory.graph.laneCount >= 10, {
+    laneCount: wideHistory.graph.laneCount,
+    commits: wideHistory.commits.length,
+    commits: wideHistory.commits.length,
+  });
+  check(
+    'every row keeps a node inside the drawn columns',
+    wideHistory.graph.rows.every((row) => {
+      const lane = row.geometry.node.lane;
+      return lane < wideHistory.graph.maxLanes;
+    }),
+    wideHistory.graph.rows.map((row) => row.geometry.node.lane),
+  );
+  check(
+    'and no drawn vertical sits past the last column',
+    wideHistory.graph.rows.every((row) => row.geometry.verticals.every((bar) => bar.lane < wideHistory.graph.maxLanes)),
+    'a vertical outside the cap',
+  );
+  // A lane past the cap folds onto the last column instead of disappearing.
+  const folded = graphGeometry(
+    { lane: 30, before: [30], after: [30], parentLanes: [30] },
+    { laneWidth: 4, maxLanes: 24 },
+  );
+  check('a commit beyond the cap is folded, not dropped', folded.verticals.length === 1, folded.verticals);
+  check('onto the last drawn column', folded.verticals[0].lane === 30 && folded.node.lane === 30, folded.node);
+
+  // The panel can also drop the graph entirely.
+  check(
+    'the history view offers a graph switch',
+    readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8').includes('setGraphShown((value) => !value)'),
+  );
 
   section('the commit graph joins row to row, and every lane dies with its commit');
   // Two defects, both reported from a real window: rows did not meet, and a lane
