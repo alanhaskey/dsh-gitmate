@@ -1,5 +1,13 @@
 # GitMate
 
+<p>
+  <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.18.0-blue"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
+  <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
+</p>
+
 **A Git panel in the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) sidebar — plus the same operations as fifteen agent tools.**
 
 Runs anywhere the Harness does: macOS, Linux, and Windows (PowerShell).
@@ -9,6 +17,8 @@ Only two things genuinely differ across platforms, and both live on the Host sid
 English | [中文](README.zh.md)
 
 Review changes, read diffs, stage, commit with a generated message, merge, stash, sync, and rewind history without leaving the panel. Every operation is also a tool the agent can call, so asking in chat works too.
+
+**Updates**: what changed for users in each release is in [CHANGELOG.md](CHANGELOG.md), and also in the [GitHub Releases](https://github.com/alanhaskey/dsh-gitmate/releases).
 
 ```sh
 dsh plugin --profile web add github:alanhaskey/dsh-gitmate
@@ -50,10 +60,25 @@ A few things in the **prompts** that look small but change the result:
 - `recentCommitSubjects` **drops merge commits** (`Merge branch …`): they say how a tool merged, not how the repository writes commits, and they skewed both the language heuristic and the style match.
 - Each call names itself on failure: `explanation failed`, `review failed`, `split failed` — instead of every one saying `message generation failed`.
 
+## What the model sees
+
+The panel's AI buttons and the fifteen tools call a model **only when you or an agent asks**. There is no background call. What reaches the session's default model:
+
+| Call | What is sent |
+| --- | --- |
+| Commit message | Staged diff (capped at `maxPromptBytes`, 24,000 bytes by default), staged files with line counts, a summary of unstaged/untracked files (context only), recent commit subjects (no merge commits), the branch, and your draft if you wrote one |
+| Review / split | Staged diff, the full list of staged paths, recent commit subjects |
+| Explain a change | One file's patch (an untracked file is read as additions) |
+| `.gitignore` inference | Top-level entries, manifest contents, sample paths, and the existing `.gitignore` in optimise mode |
+
+- **Not sent**: other file contents in the repository, git credentials, session history, environment variables.
+- The prompts treat patches and paths as **data**, not instructions; model output is validated as untrusted input — a review finding naming an unstaged path is dropped, a split must cover every staged path, and an answer that does not parse is shown as-is rather than as "nothing found".
+- The fifteen tools: `git_status`, `git_diff`, `git_stage`, `git_commit`, `git_reset`, `git_log`, `git_init`, `git_config`, `git_sync`, `git_branch`, `git_stash`, `git_tag`, `git_revert`, `git_cherry_pick`, `git_rebase`. Their descriptions and parameters are all the model sees; no extra system prompt is injected.
+
 ## Branches, history, remotes
 
 - **Branch selector** — switch, create, delete, and merge any branch into the checked-out one. A conflicted merge is reported with the files that need a decision, and can be aborted.
-- **Commit graph** — every branch and remote-tracking branch, not just this one. Strokes are computed on the Host and shipped with the data, so "the rows join up" is an assertion rather than something to eyeball. Two things make it hold:
+- **Commit graph** — every branch and remote-tracking branch, not just this one. Strokes are computed on the Host and shipped with the data, so "the rows join up" is an assertion rather than something to eyeball. **Paging**: 40 commits per page, a *Load more commits* button below the list, up to 200, with the loaded count above the list. Two things make it hold:
 
 - **The straight runs are elements pinned to the row's bottom**, not coordinates inside a fixed-height box. A row's height is not fixed — expanding a commit makes it much taller — and a fixed box left a gap between every pair of rows, which is what made the tree look like it was floating.
 - **The graph column never exceeds 96 px**: with many branches the lanes narrow (6 px at 15 lanes, 4 px past 24), and lanes beyond 24 fold into the last column with a note above the list saying how many. Every commit still has a node, and the commit text is never pushed off the row. A **hide graph** switch above the list gives the text the whole row when you want it.
@@ -107,13 +132,34 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 - **When git cannot run at all, the panel stops re-probing every five seconds.** `unavailable` is not transient: each probe re-attempts the same sandbox start-up, and on Windows a failed one has been observed to leave the whole run unable to write. It says so once and offers a retry instead of retriggering it.
 - **"git could not be run" and "this is not a repository" are different failures**, and the panel says which: the first gives the reason and a retry instead of inviting you to `git init` a repository that exists and merely cannot be read. An environment problem such as a sandbox that will not start is explained in one sentence, with the original cause kept.
 - **Model output is treated as untrusted input.** A review finding that names a file which is not staged is dropped; a split plan that does not cover every staged file is flagged; an answer that does not parse is shown as-is rather than reported as "nothing found".
+- **Truncation is said plainly.** When the staged change exceeds `maxPromptBytes` the model sees only part of the patch. Generation, review, split, and explain all declare that in the prompt, and review and split say so in the panel — a review's empty result never reads as "the change is clean"; it says nothing was found in the part that was reviewed.
 - **Nothing is committed, pushed, or repaired automatically.** The AI features produce material for a decision, not the decision.
+
+## Known limitations
+
+- **git must be installed**; when it is missing or the sandbox will not start, the panel names the reason and offers a retry instead of telling you to `git init` a repository that exists and simply cannot be read.
+- **Image / PDF preview** shows the current working-tree file only — never the committed version — and stops at 6 MB per file.
+- **History** is 40 commits per page, 200 at most; older commits are available through the `git_log` tool (`limit` 1–200) or the command line.
+- **Repository discovery** goes three levels deep, skips `node_modules`/`vendor`/`dist` and the like, lists at most 40, and only inside the session's directory.
+- **Large staged changes** above `maxPromptBytes` are only partly seen by the model; the prompts and the panel both say so. A review's empty result does not claim the change is clean.
+- **A review's `line` is not checked against the diff**: paths are filtered against the staged set, but line numbers are taken as given and may point at a line that does not exist.
+- **No hunk or line staging**, and no blame or bisect.
+- **The history and change lists** adapt to the sidebar width; with many branches the graph column is capped at 96 px and can be hidden.
+
+## Compatibility
+
+- **Verified on**: DSH Desktop NEXT `2.0.27-next` (`@deepseek-ai/dsh-llm` `0.3.0-rc.1`), Node.js `^22.19.0 || >=24.0.0`.
+- The Host half uses only DSH's public extension surface: `inject: ['tools', 'shell']`, and `llm`, `agentDefaultModel`, `connection`, `configEditor` read through `ctx.get(...)`; model calls use `llm.stream({ provider, model, system, messages, maxTokens, signal })` (matching `GenerateOptions` in `@deepseek-ai/dsh-llm`) and `agentDefaultModel.currentSelection()`. **There is no runtime dependency on any `@deepseek-ai/dsh-*` package.**
+- The browser half registers through `window.__ModuleLoader__.load`; `react` is provided by the Host. **No build step and no third-party dependencies.**
+- **There is no per-version compatibility matrix**: this release was verified in the environment above. If a DSH upgrade changes an interface, the panel and tools return an error that names it rather than failing silently — please open an issue with that message (see the release history in [CHANGELOG.md](CHANGELOG.md)).
 
 ## Development
 
 ```sh
-node test/smoke.mjs     # 688 assertions; runs real git, no DSH required
+node test/smoke.mjs     # 704 assertions; runs real git, no DSH required
 ```
+
+CI runs the same assertions on Node 22 and 24 (`.github/workflows/ci.yml`), and checks that the `npm pack` tarball contains `lib/` and `cordis.patch.yml` and no test files.
 
 ```
 lib/plugin.js      entry point; reloads the implementation when it changes

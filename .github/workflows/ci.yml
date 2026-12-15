@@ -1,0 +1,43 @@
+# CI：在 Node 22 与 24 上跑完整断言（真实 git，不需要 DSH）。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Show versions
+        run: |
+          node --version
+          git --version
+
+      # The suite builds real repositories in a temp directory; no DSH is needed.
+      - name: Run the assertions
+        run: node test/smoke.mjs
+
+      # A publish ships `files` only; make sure the tarball still has what it needs
+      # and does not drag tests or build leftovers along.
+      - name: Check the publish tarball
+        run: |
+          npm pack --dry-run 2>&1 | tee /tmp/pack.txt
+          grep -q "lib/client.js" /tmp/pack.txt
+          grep -q "lib/plugin.js" /tmp/pack.txt
+          grep -q "cordis.patch.yml" /tmp/pack.txt
+          if grep -q "test/smoke.mjs" /tmp/pack.txt; then echo "test files must not ship"; exit 1; fi

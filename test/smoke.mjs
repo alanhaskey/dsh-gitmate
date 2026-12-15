@@ -1205,7 +1205,9 @@ try {
           rewind: { hash: oneCommit.hash, mode: 'hard' },
           rebaseAt: oneCommit.hash,
           tagName: 'v1.0.0',
-          tooltip: { ok: true, findings: [{ path: 'a.js', line: 3, severity: 'bug', what: 'w', fix: 'f' }], dropped: 1 },
+          // This is the REVIEW payload; it was mislabelled `tooltip` when the
+          // numeric slots were renamed, so the review view had never rendered.
+          review: { ok: true, findings: [{ path: 'a.js', line: 3, severity: 'bug', what: 'w', fix: 'f' }], dropped: 1 },
           split: { ok: true, complete: true, groups: [{ message: 'feat: a', paths: ['a.js'], why: 'one thing' }] },
           commitFile: { hash: oneCommit.hash, path: 'a.js' },
           commitPatch: { ok: true, rows: patchRows, flags: [], files: [] },
@@ -1273,6 +1275,45 @@ try {
               split: { ok: true, complete: false, unparsed: true, truncated: true, groups: [], raw: 'not json' },
             }),
           ],
+          [
+            'a review of a truncated diff',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              split: null,
+              review: { ok: true, findings: [], dropped: 0, truncated: false, diffTruncated: true },
+            }),
+          ],
+          [
+            'a split of a truncated diff',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              review: null,
+              split: { ok: true, complete: false, diffTruncated: true, groups: [{ message: 'feat: a', paths: ['a.js'], why: 'one thing' }] },
+            }),
+          ],
+          [
+            'history with more commits to load',
+            at({
+              ...filledNamed,
+              view: 'history',
+              // 40 rows is exactly one page: the list must offer the next one.
+              history: {
+                ok: true,
+                head: oneCommit.hash,
+                branch: 'main',
+                graph: { laneCount: 1, rows: [], laneWidth: 11, maxLanes: 1 },
+                commits: Array.from({ length: 40 }, (_, index) => ({
+                  ...oneCommit,
+                  hash: `commit-${index}`,
+                  shortHash: `c${index}`,
+                  subject: `feat: change ${index}`,
+                  refs: [],
+                })),
+              },
+            }),
+          ],
         ];
 
         const failures = [];
@@ -1323,6 +1364,34 @@ try {
       picker.slice(0, 200),
     );
     check('and does not claim there is nothing to open', !picker.includes('notRepoHint'), picker.slice(0, 200));
+    // The review view never rendered before: its fixture payload was stored under
+    // the tooltip slot by mistake, so these are the first assertions on it.
+    const reviewScreen = screenFor('the review in place of the list');
+    check(
+      'a review renders its findings',
+      reviewScreen.includes('reviewTitle') && reviewScreen.includes('w') && reviewScreen.includes('reviewDropped'),
+      reviewScreen.slice(0, 200),
+    );
+    const truncatedReview = screenFor('a review of a truncated diff');
+    check(
+      'a review of a cut diff says so instead of claiming the change is clean',
+      truncatedReview.includes('reviewDiffTruncated') && truncatedReview.includes('reviewTruncatedClean') && !truncatedReview.includes('reviewClean'),
+      truncatedReview.slice(0, 200),
+    );
+    const truncatedSplit = screenFor('a split of a truncated diff');
+    check(
+      'a split of a cut diff says the plan came from paths and counts',
+      truncatedSplit.includes('splitDiffTruncated'),
+      truncatedSplit.slice(0, 200),
+    );
+    const moreHistory = screenFor('history with more commits to load');
+    check(
+      'a full page of history offers the next page',
+      moreHistory.includes('loadMore') && moreHistory.includes('historyShown'),
+      moreHistory.slice(0, 200),
+    );
+    const shortHistory = screenFor('the history view');
+    check('a short history does not offer more', !shortHistory.includes('loadMore'), shortHistory.slice(0, 200));
     const noRepoSettings = screenFor('no repository, settings asked for');
     check(
       'and asking for settings shows settings, not the initialise card',
@@ -2445,6 +2514,20 @@ try {
   check('a split plan parses', splitPlan.ok === true && splitPlan.groups.length === 1 && splitPlan.complete === true, splitPlan);
   check('and the prompt states the exact staged paths', splitSink[0].messages[0].content[0].text.includes('reviewed.js'), 'path list missing from the prompt');
 
+  // A cut diff is not the same as a clean review, and the panel has to be told
+  // which one it got: "no findings" over half a change reads as "clean".
+  const cutBundle = { ...reviewBundle, staged: { ...reviewBundle.staged, truncated: true } };
+  const cutReview = await reviewStagedChanges({ llm: reviewLlm('[]'), route: reviewRoute, bundle: cutBundle });
+  check('a review of a cut diff reports the diff was cut', cutReview.ok === true && cutReview.diffTruncated === true, cutReview);
+  check('while a whole-diff review is not marked cut', reviewed.diffTruncated === false, reviewed.diffTruncated);
+  const cutPlan = await suggestCommitSplit({
+    llm: reviewLlm('[{"message":"feat: add reviewed","paths":["reviewed.js"],"why":"one thing"}]'),
+    route: reviewRoute,
+    bundle: cutBundle,
+  });
+  check('a split of a cut diff reports the diff was cut', cutPlan.ok === true && cutPlan.diffTruncated === true, cutPlan);
+  check('and a complete split is not marked cut', splitPlan.diffTruncated === false, splitPlan.diffTruncated);
+
   section('the panel runs git under its own session\'s permission');
   // Every panel endpoint falls back to the deployment default without this — and
   // on a Windows host whose `workspace-write` runner cannot start, that made the
@@ -3170,6 +3253,30 @@ try {
     patch: 'diff --git a/app.js b/app.js\n+x\n',
   });
   check('reports the token usage it was given', measured.meta?.usage?.reasoningTokens === 5, measured.meta);
+
+  section('the update notes and compatibility docs name the current version');
+  const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
+  check('the changelog has an entry for the current version', changelog.includes(`## v${packageJson.version}`), packageJson.version);
+  check(
+    'and the newest entry is at the top',
+    changelog.indexOf(`## v${packageJson.version}`) < changelog.indexOf('## v1.17.0'),
+    changelog.indexOf('## v1.17.0'),
+  );
+  const readmeZh = readFileSync(new URL('../README.zh.md', import.meta.url), 'utf8');
+  const readmeEn = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  check('both READMEs link the changelog', readmeZh.includes('CHANGELOG.md') && readmeEn.includes('CHANGELOG.md'));
+  check(
+    'both READMEs say what the model sees',
+    readmeZh.includes('模型能看到什么') && readmeEn.includes('What the model sees'),
+  );
+  check(
+    'both READMEs state compatibility and known limitations',
+    readmeZh.includes('兼容性') && readmeZh.includes('已知限制') && readmeEn.includes('Compatibility') && readmeEn.includes('Known limitations'),
+  );
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  check('CI runs the same suite', ci.includes('node test/smoke.mjs'));
+  check('and the publish files include the changelog', (packageJson.files ?? []).includes('CHANGELOG.md'), packageJson.files);
 
   section('the prompts carry the guidance the model needs');
   const tunedBundle = {

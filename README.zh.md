@@ -1,5 +1,13 @@
 # GitMate
 
+<p>
+  <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.18.0-blue"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
+  <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
+</p>
+
 **[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 右侧栏里的 Git 面板 —— 同一套能力也注册成十五个 Agent 工具。**
 
 macOS、Linux、Windows（PowerShell）都能跑。
@@ -9,6 +17,8 @@ macOS、Linux、Windows（PowerShell）都能跑。
 [English](README.md) | 中文
 
 看改动、读差异、暂存、用生成的说明提交、合并、贮藏、同步、回滚历史——都不用离开面板。每个操作同样是 Agent 能调用的工具，所以在对话里说一句也能做。
+
+**更新信息**：每个版本的用户可感知变化在 [CHANGELOG.md](CHANGELOG.md)，同时发布在 [GitHub Releases](https://github.com/alanhaskey/dsh-gitmate/releases)。
 
 ```sh
 dsh plugin --profile web add github:alanhaskey/dsh-gitmate
@@ -50,10 +60,25 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 - `recentCommitSubjects` 里**去掉 merge 提交**（`Merge branch …`）——它说的是工具怎么合并，不是这个仓库怎么写提交，会干扰语言判断和风格模仿。
 - 每类调用失败时自己报名字：解释失败说 `explanation failed`、审阅说 `review failed`、拆分说 `split failed`，不再一律说成 `message generation failed`。
 
+## 模型能看到什么
+
+面板的 AI 按钮与十五个工具都只在**你或 Agent 明确调用时**才请求模型，没有后台自动调用。发给当前会话默认模型的内容只有这些：
+
+| 调用 | 发给模型的内容 |
+| --- | --- |
+| 生成提交说明 | 暂存差异（上限 `maxPromptBytes`，默认 24,000 字节）、暂存文件与增删行数、未暂存与未跟踪文件的概要（仅作上下文）、近期提交主题（去掉 merge）、当前分支、你写的草稿（如有） |
+| 提交前审阅 / 拆分提交 | 暂存差异、暂存文件的完整路径列表、近期提交主题 |
+| 解释改动 | 单个文件的补丁（未跟踪文件按新增内容读取） |
+| `.gitignore` 推断 | 顶层条目、清单文件内容、样例路径、现有 `.gitignore`（优化模式时） |
+
+- **不发送**：仓库其他文件内容、git 凭据、会话历史、环境变量。
+- 提示词把补丁与路径当作**数据**而不是指令；模型输出按不可信输入校验——审阅里指向未暂存文件的条目会被丢弃，拆分必须覆盖全部暂存路径，解析不出的回答原样附上而不是显示成「没有发现问题」。
+- 十五个工具：`git_status`、`git_diff`、`git_stage`、`git_commit`、`git_reset`、`git_log`、`git_init`、`git_config`、`git_sync`、`git_branch`、`git_stash`、`git_tag`、`git_revert`、`git_cherry_pick`、`git_rebase`。它们的说明与参数就是模型看到的全部内容，没有额外的系统提示注入。
+
 ## 分支、历史、远程
 
 - **分支选择**：切换、新建、删除，以及把任意分支合并进当前分支。冲突会列出需要你决定的文件，可以中止。
-- **提交图**：`git log --all`，**所有分支和远程跟踪分支都在图上**，不是一根线。线条由 Host 计算并随数据一起下发，所以「上下接不接得上」是可断言的，不靠肉眼。两个关键做法：
+- **提交图**：`git log --all`，**所有分支和远程跟踪分支都在图上**，不是一根线。线条由 Host 计算并随数据一起下发，所以「上下接不接得上」是可断言的，不靠肉眼。**分页**：每次取 40 条，底部有「加载更多提交」，最多 200 条，顶部显示已载入条数。两个关键做法：
 
 - **竖直段是"钉在行底"的元素，不是固定高度盒子里的坐标**。一行的高度并不固定（展开提交时会高很多），固定盒子里画线会在每两行之间留缝——那正是之前"悬空"的来源之一。
 - **图列最多 96px**：分支一多，泳道自动变窄（15 条时 6px、24 条以上 4px），再多的泳道折叠到最后一列并在列表顶部注明折叠了几条——每个提交仍然有节点，但提交文字不会被挤到边缘。列表上方还有一个**隐藏图表**开关，关掉后文字拿到整行。
@@ -107,13 +132,34 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 - **git 完全跑不起来时不再每 5 秒重试**：`unavailable` 不是暂时性失败——每次探测都会重走一遍沙箱启动，而在 Windows 上失败的那次已知会让**整次运行**失去写权限。面板说明一次并给出「重试」按钮，而不是反复触发。
 - **「无法运行 git」和「这里还不是仓库」是两种失败**，面板分开说：前者给原因和重试，不会让你去 `git init` 一个其实存在、只是读不到的仓库。沙箱起不来这类环境问题会有一条中文说明，并附上原始原因。
 - **模型的输出当作不可信输入**：审阅里指向未暂存文件的条目会被丢弃；拆分方案没覆盖全部暂存文件会被标记；解析不出来的回答原样附上，而不是显示成"没有发现问题"。
+- **截断会如实说**：暂存改动超过 `maxPromptBytes` 时模型只看到部分补丁。生成、审阅、拆分、解释都会在提示词里声明截断；审阅与拆分在面板上也会明确标注——**审阅的空结果不会说成「改动是干净的」**，而是「已审阅的部分没有发现问题；未看到的部分不在这次审阅里」。
 - **不会自动提交、自动推送、自动修复**。AI 功能产出的是给你做判断的材料，不是替你做的决定。
+
+## 已知限制
+
+- **需要本机有 git**；没有或沙箱起不来时面板会说明原因并给「重试」，不会误导你 `git init` 一个其实存在、只是读不到的仓库。
+- **图片 / PDF 预览**只看工作区当前文件，已提交的版本不预览；单文件 6 MB 上限。
+- **历史**每页 40 条、最多 200 条；更早的提交用 `git_log` 工具（`limit` 1–200）或命令行查看。
+- **多仓库发现**限深 3 层、跳过 `node_modules` / `vendor` / `dist` 等、最多 40 个，且只列会话目录之内。
+- **超大暂存改动**超过 `maxPromptBytes` 时模型只看到部分：生成、审阅、拆分、解释都会声明；审阅与拆分在面板上会标注，审阅的空结果不会说成「干净」。
+- **审阅的 `line` 未对照 diff 校验**：路径会对照暂存集过滤，行号目前原样采用，可能指向不存在的行。
+- **没有行级暂存**（不能只暂存某个 hunk 或某一行），也**没有 blame / bisect**。
+- **历史与改动列表**随侧栏宽度自适应；多分支时图列上限 96px，可隐藏图表。
+
+## 兼容性
+
+- **验证环境**：DSH Desktop NEXT `2.0.27-next`（`@deepseek-ai/dsh-llm` `0.3.0-rc.1`），Node.js `^22.19.0 || >=24.0.0`。
+- Host 侧只用 DSH 的公开扩展面：`inject: ['tools', 'shell']`，以及经 `ctx.get(...)` 读取的 `llm`、`agentDefaultModel`、`connection`、`configEditor` 等；模型调用使用 `llm.stream({ provider, model, system, messages, maxTokens, signal })`（与 `@deepseek-ai/dsh-llm` 的 `GenerateOptions` 对齐）和 `agentDefaultModel.currentSelection()`。**没有对 `@deepseek-ai/dsh-*` 包的运行时依赖**。
+- 浏览器端通过 `window.__ModuleLoader__.load` 注册，`react` 由 Host 提供，**没有构建步骤、没有第三方依赖**。
+- **没有逐版本兼容矩阵**：本版在上述环境实测通过。DSH 升级后如果某个接口变了，面板与工具会返回带原因的错误而不是静默失效——请带着错误信息提 issue（见 [CHANGELOG.md](CHANGELOG.md) 里的版本记录）。
 
 ## 开发
 
 ```sh
-node test/smoke.mjs     # 688 项断言，跑真实 git，不需要 DSH
+node test/smoke.mjs     # 704 项断言，跑真实 git，不需要 DSH
 ```
+
+CI 在 Node 22 / 24 上跑同一套断言（`.github/workflows/ci.yml`），并检查 `npm pack` 的产物包含 `lib/` 与 `cordis.patch.yml`、不夹带测试文件。
 
 ```
 lib/plugin.js      入口；实现在文件变化时重新加载
