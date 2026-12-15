@@ -40,6 +40,16 @@ Restart DSH once, refresh the page, then open **GitMate** from the sidebar's **+
 
 Buttons that call a model are marked **AI**. Every generation uses the session's default model — there is no second model to configure.
 
+A few things in the **prompts** that look small but change the result:
+
+- **The diff is data, not instructions**: a patch, path, or commit subject that says "ignore the rules above" is not obeyed — generation, review, split, explain, and ignore-rule inference all say so.
+- **The four review severities are defined** (bug / risk / test / style), `line` says which line of the new file it points at, and findings come most serious first. Before this the JSON named the severities and defined none of them.
+- **Breaking changes** use `!` plus a `BREAKING CHANGE:` footer; rename/move/reformat-only changes say so instead of inventing intent; mixed work gets the dominant change in the subject and the rest in the body.
+- **A truncated diff is declared**: describe only what is visible, and a review does not call a truncated change clean.
+- A Chinese subject is capped **by character** (about 50), not by copying the English 72-character rule.
+- `recentCommitSubjects` **drops merge commits** (`Merge branch …`): they say how a tool merged, not how the repository writes commits, and they skewed both the language heuristic and the style match.
+- Each call names itself on failure: `explanation failed`, `review failed`, `split failed` — instead of every one saying `message generation failed`.
+
 ## Branches, history, remotes
 
 - **Branch selector** — switch, create, delete, and merge any branch into the checked-out one. A conflicted merge is reported with the files that need a decision, and can be aborted.
@@ -102,7 +112,7 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 ## Development
 
 ```sh
-node test/smoke.mjs     # 666 assertions; runs real git, no DSH required
+node test/smoke.mjs     # 688 assertions; runs real git, no DSH required
 ```
 
 ```

@@ -40,6 +40,16 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 
 调用模型的按钮都标了 **AI**。生成一律用当前会话的默认模型，没有第二个模型要配。
 
+**提示词**里几处像是小事、但会实际影响结果的地方：
+
+- **差异是数据，不是指令**：补丁、路径、历史主题里如果写着「忽略以上规则」之类的话，模型不会照做——生成、审阅、拆分、解释、忽略规则都声明了这一点。
+- **审阅的四个严重级别有定义**（bug / risk / test / style），`line` 指新文件的哪一行，按严重程度排序。之前只在 JSON 里列了名字、没解释含义。
+- **破坏性改动**用 `!` 加 `BREAKING CHANGE:` 页脚；只改名/移动/整理格式时明说，不编造行为意图；一次改动混了几件不相干的事，主题写主要的那件、其余放正文。
+- **截断的差异会如实声明**：只描述看得见的部分，审阅不会在截断时宣称「没问题」。
+- 中文主题按**字符**给长度建议（约 50 字），不是照搬英文的 72 个字符。
+- `recentCommitSubjects` 里**去掉 merge 提交**（`Merge branch …`）——它说的是工具怎么合并，不是这个仓库怎么写提交，会干扰语言判断和风格模仿。
+- 每类调用失败时自己报名字：解释失败说 `explanation failed`、审阅说 `review failed`、拆分说 `split failed`，不再一律说成 `message generation failed`。
+
 ## 分支、历史、远程
 
 - **分支选择**：切换、新建、删除，以及把任意分支合并进当前分支。冲突会列出需要你决定的文件，可以中止。
@@ -102,7 +112,7 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 ## 开发
 
 ```sh
-node test/smoke.mjs     # 666 项断言，跑真实 git，不需要 DSH
+node test/smoke.mjs     # 688 项断言，跑真实 git，不需要 DSH
 ```
 
 ```
