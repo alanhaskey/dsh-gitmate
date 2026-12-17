@@ -3,7 +3,7 @@
 <p>
   <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
-  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.21.0-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.21.1-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
 </p>
@@ -175,7 +175,7 @@ Agent 同样能做：`git_sync` 的 `action: "divergence"` 返回两边事实，
 ## 开发
 
 ```sh
-node test/smoke.mjs     # 815 项断言，跑真实 git，不需要 DSH
+node test/smoke.mjs     # 816 项断言，跑真实 git，不需要 DSH
 ```
 
 CI 在 Node 22 / 24 上跑同一套断言（`.github/workflows/ci.yml`），并检查 `npm pack` 的产物包含 `lib/` 与 `cordis.patch.yml`、不夹带测试文件。

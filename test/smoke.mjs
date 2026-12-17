@@ -2365,6 +2365,15 @@ try {
   const dynamicClasses = new Set(['dsg-sev-', 'dsg-suggest-']);
   const unstyledClasses = [...namedClasses].filter((name) => !dynamicClasses.has(name) && !styledClasses.has(name));
   check('every class the panel markup names has a stylesheet rule', unstyledClasses.length === 0, unstyledClasses);
+  // 1.21.0 turned the page containers into flex columns; flex items shrink by
+  // default, which silently collapsed cards that clip their contents (a section
+  // 54px tall with 68px of rows), left scrollHeight == clientHeight, and so hid
+  // the scrollbar. The pages now pin every card at its natural height.
+  check(
+    'cards in a page column keep their height so the list scrolls instead of clipping',
+    /\.dsg-page > \*, \.dsg-body-page > \*, \.dsg-form > \* \{[^}]*flex:0 0 auto/.test(stylesheet),
+    (stylesheet.match(/\.dsg-page > \*[^}]*\}/) ?? ['(rule not found)'])[0],
+  );
 
   section('package manifest agrees with itself');
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
