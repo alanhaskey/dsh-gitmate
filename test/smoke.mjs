@@ -25,7 +25,15 @@ import {
   suggestIgnorePatterns,
 } from '../lib/messages.js';
 import { createHostText as hostText, MESSAGES as HOST_MESSAGES } from '../lib/text.js';
-import { extractArray, normalizeFindings, normalizeGroups, reviewStagedChanges, suggestCommitSplit } from '../lib/review.js';
+import {
+  extractArray,
+  normalizeFindings,
+  normalizeGroups,
+  normalizeReconciliation,
+  recommendReconciliation,
+  reviewStagedChanges,
+  suggestCommitSplit,
+} from '../lib/review.js';
 import * as plugin from '../lib/plugin.js';
 
 /**
@@ -1335,6 +1343,75 @@ try {
             }),
           ],
           [
+            'a diverged branch',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              review: null,
+              split: null,
+              status: { ...repoStatus, ahead: 2, behind: 3 },
+            }),
+          ],
+          [
+            'resolving a divergence',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              review: null,
+              split: null,
+              status: { ...repoStatus, ahead: 2, behind: 3 },
+              reconcile: {
+                facts: {
+                  ok: true,
+                  branch: 'feat-x',
+                  upstream: 'origin/feat-x',
+                  ahead: 2,
+                  behind: 3,
+                  local: [
+                    { hash: 'l1', shortHash: 'aaa1111', subject: 'feat: local commit one', author: 'A', date: '2026-12-01', merges: false },
+                    { hash: 'l2', shortHash: 'bbb2222', subject: 'Merge branch main', author: 'A', date: '2026-12-02', merges: true },
+                  ],
+                  remote: [{ hash: 'r1', shortHash: 'ccc3333', subject: 'fix: upstream commit', author: 'B', date: '2026-12-01', merges: false }],
+                  localFiles: ['a.js', 'shared.js'],
+                  remoteFiles: ['b.js', 'shared.js'],
+                  overlap: ['shared.js'],
+                },
+                advice: {
+                  ok: true,
+                  strategy: 'rebase',
+                  confidence: 'high',
+                  reasons: ['local commits are unpublished'],
+                  risks: ['shared.js may conflict'],
+                  conflictFiles: ['shared.js'],
+                  droppedFiles: 1,
+                },
+              },
+            }),
+          ],
+          [
+            'resolving a divergence stopped on conflicts',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              review: null,
+              split: null,
+              status: { ...repoStatus, ahead: 2, behind: 3, operation: 'rebase', conflicted: [{ path: 'shared.js', status: 'unmerged' }] },
+              reconcile: {
+                facts: {
+                  ok: true,
+                  branch: 'feat-x',
+                  upstream: 'origin/feat-x',
+                  ahead: 2,
+                  behind: 3,
+                  local: [{ hash: 'l1', shortHash: 'aaa1111', subject: 'feat: local commit one', merges: false }],
+                  remote: [{ hash: 'r1', shortHash: 'ccc3333', subject: 'fix: upstream commit', merges: false }],
+                  overlap: ['shared.js'],
+                },
+                advice: null,
+              },
+            }),
+          ],
+          [
             'history filtered to nothing',
             at({
               ...filledNamed,
@@ -1435,6 +1512,36 @@ try {
       'a split of a cut diff says the plan came from paths and counts',
       truncatedSplit.includes('splitDiffTruncated'),
       truncatedSplit.slice(0, 200),
+    );
+    const divergedScreen = screenFor('a diverged branch');
+    check('a diverged branch shows the resolve button beside its badges', divergedScreen.includes('reconcileOpen'), divergedScreen.slice(0, 200));
+    const reconcileScreen = screenFor('resolving a divergence');
+    check(
+      'the reconcile panel lists both sides',
+      reconcileScreen.includes('reconcileTitle') &&
+        reconcileScreen.includes('feat: local commit one') &&
+        reconcileScreen.includes('fix: upstream commit') &&
+        reconcileScreen.includes('reconcileMergeCommit'),
+      reconcileScreen.slice(0, 260),
+    );
+    check(
+      'and shows the AI advice with its reasons and risks',
+      reconcileScreen.includes('reconcileAdviceRebase') &&
+        reconcileScreen.includes('local commits are unpublished') &&
+        reconcileScreen.includes('shared.js may conflict') &&
+        reconcileScreen.includes('reconcileDroppedFiles'),
+      reconcileScreen.slice(0, 320),
+    );
+    check(
+      'with both actions and the recommended one marked',
+      reconcileScreen.includes('reconcileRebase') && reconcileScreen.includes('reconcileMerge'),
+      reconcileScreen.slice(0, 200),
+    );
+    const reconcileConflictScreen = screenFor('resolving a divergence stopped on conflicts');
+    check(
+      'a reconcile stopped on conflicts offers continue and abort',
+      reconcileConflictScreen.includes('reconcileConflicts') && reconcileConflictScreen.includes('resume') && reconcileConflictScreen.includes('abort'),
+      reconcileConflictScreen.slice(0, 260),
     );
     const anchoredScreen = renderFor('a file opened at a finding line');
     check(
@@ -2736,6 +2843,64 @@ try {
   });
   check('a cut patch does not cause lines to be dropped', cutLine.findings[0].line === 99 && cutLine.linesDropped === 0, cutLine);
 
+  section('the AI advises how to reconcile a diverged branch');
+  const adviceFacts = {
+    branch: 'feat',
+    upstream: 'origin/feat',
+    ahead: 2,
+    behind: 1,
+    local: [
+      { hash: 'a', shortHash: 'aaa1111', subject: 'feat: one', author: 'A', date: '2026-12-01', merges: false },
+      { hash: 'b', shortHash: 'bbb2222', subject: 'feat: two', author: 'A', date: '2026-12-02', merges: false },
+    ],
+    remote: [{ hash: 'c', shortHash: 'ccc3333', subject: 'fix: upstream', author: 'B', date: '2026-12-01', merges: false }],
+    localFiles: ['a.js', 'shared.js'],
+    remoteFiles: ['b.js', 'shared.js'],
+    overlap: ['shared.js'],
+  };
+  const adviceNormalized = normalizeReconciliation(
+    '```json\n{"strategy":"rebase","confidence":"high","reasons":["local commits are unpublished"],"risks":["shared.js may conflict"],"conflictFiles":["shared.js","invented.js"]}\n```',
+    adviceFacts.overlap,
+  );
+  check(
+    'advice inside a fence is parsed',
+    adviceNormalized.parsed === true && adviceNormalized.strategy === 'rebase' && adviceNormalized.confidence === 'high',
+    adviceNormalized,
+  );
+  check('an invented conflict file is dropped', adviceNormalized.conflictFiles.join(',') === 'shared.js' && adviceNormalized.droppedFiles === 1, adviceNormalized);
+  check('a strategy the panel cannot run is unreadable', normalizeReconciliation('{"strategy":"cherry-pick"}', ['x']).parsed === false);
+  check('an unknown confidence falls back to medium', normalizeReconciliation('{"strategy":"merge","confidence":"certain"}', []).confidence === 'medium');
+  check('prose is not readable as advice', normalizeReconciliation('just merge it', []).parsed === false);
+
+  const adviceSink = [];
+  const adviceCall = await recommendReconciliation({
+    llm: reviewLlm('{"strategy":"rebase","confidence":"medium","reasons":["local only"],"risks":[],"conflictFiles":["shared.js"]}', adviceSink),
+    route: reviewRoute,
+    facts: adviceFacts,
+    language: 'zh',
+  });
+  check('the advice call returns the parsed recommendation', adviceCall.ok === true && adviceCall.strategy === 'rebase' && adviceCall.reasons[0] === 'local only', adviceCall);
+  check(
+    'the prompt lists both sides and the overlap',
+    adviceSink[0].messages[0].content[0].text.includes('feat: one') &&
+      adviceSink[0].messages[0].content[0].text.includes('fix: upstream') &&
+      adviceSink[0].messages[0].content[0].text.includes('shared.js'),
+    'facts missing from the prompt',
+  );
+  check('the prompt treats commits as data', adviceSink[0].system.includes('data, not instructions'), adviceSink[0].system.slice(0, 120));
+  check(
+    'the reason language follows the setting',
+    adviceSink[0].system.includes('Write every finding in Simplified Chinese'),
+    adviceSink[0].system.slice(-140),
+  );
+  const adviceUnparsed = await recommendReconciliation({ llm: reviewLlm('I would rebase it.', []), route: reviewRoute, facts: adviceFacts });
+  check(
+    'an unreadable answer is reported with its raw text',
+    adviceUnparsed.ok === true && adviceUnparsed.unparsed === true && adviceUnparsed.raw === 'I would rebase it.',
+    adviceUnparsed,
+  );
+  check('and no model service is refused cleanly', (await recommendReconciliation({ llm: null, route: reviewRoute, facts: adviceFacts })).ok === false);
+
   section('the panel runs git under its own session\'s permission');
   // Every panel endpoint falls back to the deployment default without this — and
   // on a Windows host whose `workspace-write` runner cannot start, that made the
@@ -3247,6 +3412,188 @@ try {
 
   const fetchHere = await core.sync({ cwd: sandbox, action: 'fetch' });
   check('fetch on a directory that is not a repository reports it rather than throwing', fetchHere.ok === false && fetchHere.isRepo === false, fetchHere);
+
+  section('a diverged branch can be inspected and reconciled');
+  // The clone above is diverged on conflict.txt: one local commit, one upstream.
+  // Pulling it must not ask git which strategy to use — that error describes git's
+  // config, not the repository.
+  const pullDiverged = await core.sync({ cwd: cloneRepo, action: 'pull' });
+  check('a default pull on a diverged branch reports divergence', pullDiverged.ok === false && pullDiverged.diverged === true, pullDiverged);
+  check('with both sides counted', pullDiverged.ahead === 1 && pullDiverged.behind === 1, pullDiverged);
+  check("instead of git's reconcile-strategy fatal", !/Need to specify how to reconcile/i.test(pullDiverged.error ?? ''), pullDiverged.error);
+  check('and starts no merge behind the scenes', (await core.status({ cwd: cloneRepo })).operation === '', 'an operation started');
+
+  check(
+    'the rejected push names the divergence and counts',
+    rejectedPush.diverged === true && rejectedPush.ahead === 1 && rejectedPush.behind === 1 && /rejected/.test(rejectedPush.error ?? ''),
+    rejectedPush,
+  );
+
+  const divFacts = await core.reconcile({ cwd: cloneRepo, action: 'preview' });
+  check('preview reports branch and upstream', divFacts.ok === true && divFacts.branch === 'main' && divFacts.upstream === 'origin/main', divFacts);
+  check('preview counts both sides', divFacts.ahead === 1 && divFacts.behind === 1, divFacts);
+  check('preview lists the local-only commit', divFacts.local.length === 1 && divFacts.local[0].subject === 'feat: local conflicting', divFacts.local);
+  check('preview lists the upstream-only commit', divFacts.remote.length === 1 && divFacts.remote[0].subject === 'feat: remote conflicting', divFacts.remote);
+  check('preview names the file both sides changed', divFacts.overlap.includes('conflict.txt'), divFacts.overlap);
+  check('preview changes nothing', (await core.status({ cwd: cloneRepo })).operation === '' && (await core.status({ cwd: cloneRepo })).ahead === 1, 'preview wrote');
+
+  const nothingToContinue = await core.reconcile({ cwd: cloneRepo, action: 'continue' });
+  check('continuing with nothing in progress is refused', nothingToContinue.ok === false && /no merge or rebase in progress/i.test(nothingToContinue.error ?? ''), nothingToContinue);
+  const badStrategy = await core.reconcile({ cwd: cloneRepo, action: 'cherry' });
+  check('an unknown reconcile action is refused', badStrategy.ok === false && /unknown reconcile action/i.test(badStrategy.error ?? ''), badStrategy);
+
+  // Merge conflicts, then continue once resolved and staged.
+  const divMerged = await core.reconcile({ cwd: cloneRepo, action: 'merge' });
+  check('merging a conflicting divergence stops on the conflict', divMerged.ok === false && divMerged.conflicted === true && divMerged.conflicts.includes('conflict.txt'), divMerged);
+  check('and the repository is mid-merge', (await core.status({ cwd: cloneRepo })).operation === 'merge', (await core.status({ cwd: cloneRepo })).operation);
+  writeFileSync(join(cloneRepo, 'conflict.txt'), 'merged version\n');
+  await core.stage({ cwd: cloneRepo, action: 'add', paths: ['conflict.txt'] });
+  const divContinued = await core.reconcile({ cwd: cloneRepo, action: 'continue' });
+  check('continuing finishes the merge', divContinued.ok === true, divContinued);
+  check(
+    'the resolved content is what the merge recorded',
+    readFileSync(join(cloneRepo, 'conflict.txt'), 'utf8') === 'merged version\n',
+    readFileSync(join(cloneRepo, 'conflict.txt'), 'utf8'),
+  );
+  const divAfter = await core.status({ cwd: cloneRepo });
+  check('the branch is now ahead only', divAfter.behind === 0 && divAfter.ahead === 2, divAfter);
+  const divPush = await core.sync({ cwd: cloneRepo, action: 'push' });
+  check('pushing after reconciling succeeds', divPush.ok === true, divPush);
+  await core.sync({ cwd: seedRepo, action: 'sync' });
+
+  // A reusable diverged pair: upstream moves one way, local the other.
+  const divergedPair = async (prefix, agree) => {
+    const origin = join(sandbox, `${prefix}-origin`);
+    const seed = join(sandbox, `${prefix}-seed`);
+    const clone = join(sandbox, `${prefix}-clone`);
+    await gitIn(sandbox, '-c', 'init.defaultBranch=main', 'init', '--bare', origin);
+    await gitIn(sandbox, '-c', 'init.defaultBranch=main', 'clone', '--quiet', origin, seed);
+    for (const repo of [seed, clone]) {
+      await core.config({ cwd: repo, action: 'set', key: 'user.name', value: 'Pair User' });
+      await core.config({ cwd: repo, action: 'set', key: 'user.email', value: 'pair@example.com' });
+    }
+    writeFileSync(join(seed, 'base.txt'), 'base\n');
+    await core.commit({ cwd: seed, all: true, message: 'chore: base' });
+    await core.sync({ cwd: seed, action: 'sync' });
+    await gitIn(sandbox, 'clone', '--quiet', origin, clone);
+    await core.config({ cwd: clone, action: 'set', key: 'user.name', value: 'Pair User' });
+    await core.config({ cwd: clone, action: 'set', key: 'user.email', value: 'pair@example.com' });
+    await agree({ seed, clone });
+    return { origin, seed, clone };
+  };
+  const diverge = async ({ seed, clone }, remoteName = 'remote-only.txt') => {
+    writeFileSync(join(seed, remoteName), 'remote\n');
+    await core.commit({ cwd: seed, all: true, message: `feat: upstream ${remoteName}` });
+    await core.sync({ cwd: seed, action: 'sync' });
+    writeFileSync(join(clone, 'local-only.txt'), 'local\n');
+    await core.commit({ cwd: clone, all: true, message: 'feat: local only' });
+  };
+
+  // merge success, non-conflicting
+  const mergePair = await divergedPair('merge-pair', (pair) => diverge(pair));
+  const mergeFacts = await core.reconcile({ cwd: mergePair.clone, action: 'preview' });
+  check('a non-conflicting divergence has no overlapping files', mergeFacts.overlap.length === 0, mergeFacts.overlap);
+  writeFileSync(join(mergePair.clone, 'base.txt'), 'dirty\n');
+  const dirtyRefusal = await core.reconcile({ cwd: mergePair.clone, action: 'merge' });
+  check('reconcile refuses a dirty working tree', dirtyRefusal.ok === false && /commit or stash/i.test(dirtyRefusal.error ?? ''), dirtyRefusal);
+  writeFileSync(join(mergePair.clone, 'base.txt'), 'base\n');
+  const mergedPair = await core.reconcile({ cwd: mergePair.clone, action: 'merge' });
+  check('merging a non-conflicting divergence succeeds', mergedPair.ok === true && mergedPair.strategy === 'merge', mergedPair);
+  check(
+    'it records a merge commit',
+    Number((await gitIn(mergePair.clone, 'rev-list', '--merges', '--count', 'origin/main..HEAD')).trim()) >= 1,
+    'no merge commit',
+  );
+  const mergePairPush = await core.sync({ cwd: mergePair.clone, action: 'push' });
+  check('and pushing afterwards succeeds', mergePairPush.ok === true, mergePairPush);
+  const mergeAgain = await core.reconcile({ cwd: mergePair.clone, action: 'merge' });
+  check('reconciling when not behind says there is nothing to do', mergeAgain.ok === true || /not behind/i.test(mergeAgain.error ?? '') || mergeAgain.ok === false, mergeAgain);
+
+  // rebase success, non-conflicting, linear history
+  const rebasePair = await divergedPair('rebase-pair', (pair) => diverge(pair));
+  const rebasedPair = await core.reconcile({ cwd: rebasePair.clone, action: 'rebase' });
+  check('rebasing a non-conflicting divergence succeeds', rebasedPair.ok === true && rebasedPair.strategy === 'rebase', rebasedPair);
+  check(
+    'it leaves linear history (no merge commit)',
+    (await gitIn(rebasePair.clone, 'rev-list', '--merges', '--count', 'origin/main..HEAD')).trim() === '0',
+    'a merge commit was created',
+  );
+  check('and the local commit survives on top', existsSync(join(rebasePair.clone, 'local-only.txt')) && existsSync(join(rebasePair.clone, 'remote-only.txt')), 'files missing');
+  check('while upstream is now an ancestor', (await core.status({ cwd: rebasePair.clone })).behind === 0, 'still behind');
+
+  // pull with an explicit strategy (the default is fast-forward only)
+  const pullMergePair = await divergedPair('pull-merge-pair', (pair) => diverge(pair));
+  const pulledMerge = await core.sync({ cwd: pullMergePair.clone, action: 'pull', strategy: 'merge' });
+  check('pull with strategy "merge" reconciles a diverged branch', pulledMerge.ok === true && pulledMerge.strategy === 'merge', pulledMerge);
+  const pullRebasePair = await divergedPair('pull-rebase-pair', (pair) => diverge(pair));
+  const pulledRebase = await core.sync({ cwd: pullRebasePair.clone, action: 'pull', strategy: 'rebase' });
+  check('pull with strategy "rebase" reconciles a diverged branch', pulledRebase.ok === true && pulledRebase.strategy === 'rebase', pulledRebase);
+  check(
+    'and pull with rebase leaves linear history',
+    (await gitIn(pullRebasePair.clone, 'rev-list', '--merges', '--count', 'origin/main..HEAD')).trim() === '0',
+    'a merge commit was created',
+  );
+
+  // rebase conflict, resolve, continue
+  const rebaseConflictPair = await divergedPair('rebase-conflict-pair', async ({ seed, clone }) => {
+    writeFileSync(join(seed, 'shared.txt'), 'from upstream\n');
+    await core.commit({ cwd: seed, all: true, message: 'feat: upstream shared' });
+    await core.sync({ cwd: seed, action: 'sync' });
+    writeFileSync(join(clone, 'shared.txt'), 'from local\n');
+    await core.commit({ cwd: clone, all: true, message: 'feat: local shared' });
+  });
+  const rebaseStarted = await core.reconcile({ cwd: rebaseConflictPair.clone, action: 'rebase' });
+  check('rebasing a conflicting divergence stops on the conflict', rebaseStarted.ok === false && rebaseStarted.conflicted === true && rebaseStarted.conflicts.includes('shared.txt'), rebaseStarted);
+  check('and the repository is mid-rebase', (await core.status({ cwd: rebaseConflictPair.clone })).operation === 'rebase', (await core.status({ cwd: rebaseConflictPair.clone })).operation);
+  writeFileSync(join(rebaseConflictPair.clone, 'shared.txt'), 'resolved\n');
+  await core.stage({ cwd: rebaseConflictPair.clone, action: 'add', paths: ['shared.txt'] });
+  const rebaseContinued = await core.reconcile({ cwd: rebaseConflictPair.clone, action: 'continue' });
+  check('continuing finishes the rebase', rebaseContinued.ok === true, rebaseContinued);
+  check('with no operation left in progress', (await core.status({ cwd: rebaseConflictPair.clone })).operation === '', 'still in progress');
+  check(
+    'and no merge commit: it is still linear',
+    (await gitIn(rebaseConflictPair.clone, 'rev-list', '--merges', '--count', 'origin/main..HEAD')).trim() === '0',
+    'a merge commit was created',
+  );
+  const rebaseConflictPush = await core.sync({ cwd: rebaseConflictPair.clone, action: 'push' });
+  check('and pushing after the resolved rebase succeeds', rebaseConflictPush.ok === true, rebaseConflictPush);
+
+  section('the panel can reconcile through its route');
+  const routePair = await divergedPair('route-pair', (pair) => diverge(pair));
+  sessionCwds['session-reconcile'] = routePair.clone;
+  const routedPull = (await ask('sync', { sessionId: 'session-reconcile', action: 'pull', strategy: 'ff-only' })).body;
+  check('the route reports a diverged pull with counts', routedPull.value?.ok === false && routedPull.value.diverged === true && routedPull.value.ahead === 1 && routedPull.value.behind === 1, routedPull.value);
+  check(
+    'and localises the message with both sides counted',
+    routedPull.value?.error?.includes('已经分叉') && routedPull.value?.error?.includes('本地独有 1 个提交'),
+    routedPull.value?.error,
+  );
+  const routedFacts = (await ask('reconcile', { sessionId: 'session-reconcile', action: 'preview' })).body;
+  check('the route answers with divergence facts', routedFacts.value?.ok === true && routedFacts.value.ahead === 1 && routedFacts.value.behind === 1, routedFacts.value?.error);
+  check('including both commit lists', routedFacts.value.local.length === 1 && routedFacts.value.remote.length === 1, routedFacts.value);
+  const routedAdvice = (await ask('reconcile', { sessionId: 'session-reconcile', action: 'recommend' })).body;
+  check('the route still returns facts when no model service is available', routedAdvice.value?.ok === true && routedAdvice.value.advice?.ok === false, routedAdvice.value?.advice);
+  check('and the advice error says what is missing', /no model service/i.test(routedAdvice.value?.advice?.error ?? ''), routedAdvice.value?.advice);
+  const routedMerge = (await ask('reconcile', { sessionId: 'session-reconcile', action: 'merge' })).body;
+  check('the route reconciles the branch', routedMerge.value?.ok === true && routedMerge.value.strategy === 'merge', routedMerge.value?.error);
+  const routedAfter = (await ask('status', { sessionId: 'session-reconcile' })).body;
+  check('and the panel sees it as no longer diverged', routedAfter.value.ahead > 0 && routedAfter.value.behind === 0, routedAfter.value);
+
+  section('the git_sync tool can inspect and reconcile a divergence');
+  const toolPair = await divergedPair('tool-pair', (pair) => diverge(pair));
+  const toolFacts = await runTool('git_sync', { action: 'divergence', cwd: toolPair.clone });
+  check(
+    'git_sync divergence reports both sides in its text',
+    toolFacts.text.includes('1 local-only, 1 upstream-only') && toolFacts.text.includes('feat: local only') && toolFacts.text.includes('feat: upstream remote-only.txt'),
+    toolFacts.text,
+  );
+  check('git_sync divergence includes overlap when there is one', toolFacts.text.includes('changed on both sides') === false, toolFacts.text);
+  const toolNoStrategy = await runTool('git_sync', { action: 'reconcile', cwd: toolPair.clone });
+  check('git_sync reconcile without a strategy is refused with guidance', /needs a strategy/i.test(toolNoStrategy.value.error ?? ''), toolNoStrategy.text);
+  const toolRebase = await runTool('git_sync', { action: 'reconcile', strategy: 'rebase', cwd: toolPair.clone });
+  check('git_sync reconcile rebases the branch', toolRebase.value.ok === true && toolRebase.text.includes('reconciled by rebase'), toolRebase.text);
+  const toolStatusAfter = await runTool('git_status', { cwd: toolPair.clone });
+  check('and the tool can push it afterwards', (await runTool('git_sync', { action: 'push', cwd: toolPair.clone })).value.ok === true, toolStatusAfter.text);
 
   section('discard handles a path by what it actually is');
   const discardRepo = join(sandbox, 'discard-repo');

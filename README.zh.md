@@ -3,7 +3,7 @@
 <p>
   <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
-  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.19.0-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.20.0-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
 </p>
@@ -46,6 +46,7 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 | **拆分提交** | 按意图把暂存改动分成能独立成立的提交，每组给一条说明。**方案是草稿，随你改**：改任意一组的说明、把某组并入上一组、删掉某组、让模型重新规划、一次提交一组，或按顺序全部提交。每次提交后其余文件仍保持暂存。 |
 | **解释改动** | 用 2–5 条要点说清一个文件改了什么，不必逐行读。 |
 | **图片与 PDF 预览** | 图片和 PDF 没有补丁可读（git 只报告 binary），所以点开这类文件时，面板**直接读出工作区里的当前文件来显示**：`png` / `jpg` / `jpeg` / `gif` / `webp` / `avif` / `bmp` / `ico` / `svg` / `pdf`。单文件上限 6 MB，超过就说明体积而不是硬塞。只看工作区那份——已提交的那份要经 shell 取回，二进制会被损坏，所以只能暂存或已删除的文件会明说没有可预览的内容。 |
+| **解决分叉的 AI 建议** | 读两边的提交与改动文件，给出变基还是合并的建议、置信度、理由与风险；只建议不执行——变基、合并、继续都要你点。 |
 | **`.gitignore`** | 从项目的清单文件和目录结构推断规则。一个按钮创建，一个按钮补齐缺的**并整理整个文件**：去掉重复条目、去掉已被更宽的规则覆盖的条目（`node_modules/` 之后的 `node_modules/.cache/`）、合并空行；只有在**不会改变含义**时才按分组归类——文件里有 `!` 规则（git 按最后一条匹配决定，重排会改变结果）或你自己的注释时，顺序原样保留，并会说明这一点。 |
 
 调用模型的按钮都标了 **AI**。生成一律用当前会话的默认模型，没有第二个模型要配。
@@ -70,6 +71,7 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 | 提交前审阅 / 拆分提交 | 暂存差异、暂存文件的完整路径列表、近期提交主题 |
 | 解释改动 | 单个文件的补丁（未跟踪文件按新增内容读取） |
 | `.gitignore` 推断 | 顶层条目、清单文件内容、样例路径、现有 `.gitignore`（优化模式时） |
+| 解决分叉的 AI 建议 | 本地独有与远端独有的提交（短哈希、主题、作者、日期、是否合并提交）、两边各自改过的文件、双方都改过的文件 |
 
 - **不发送**：仓库其他文件内容、git 凭据、会话历史、环境变量。
 - 提示词把补丁与路径当作**数据**而不是指令；模型输出按不可信输入校验——审阅里指向未暂存文件的条目会被丢弃，拆分必须覆盖全部暂存路径，解析不出的回答原样附上而不是显示成「没有发现问题」。
@@ -85,8 +87,23 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 - **多条泳道等在同一个提交上时，除了被认领的那条，其余都要释放**。否则它们会一直等一个已经发出的提交，在图上拖着一条没有提交的长线——"悬空"的另一个来源。
 
 分支在这里开出时**从节点下方起笔**、在这里汇聚时**从节点上方收笔**，都由一段曲线接到节点；同一色相分三档粗细：本提交自己的线最重、分支曲线次之、只是路过的泳道最轻。展开一个提交看完整信息、改了哪些文件，以及能对它做什么——回滚 / 还原 / 遴选 / 变基 / 打标签。**点文件看它在这次提交里的差异**。
-- **远程**：推送 / 拉取 / 获取，以及一键**同步**（fetch → 快进 → push）。分支分叉时它会拒绝合并，而不是替你造一个合并提交。
+- **远程**：推送 / 拉取 / 获取，以及一键**同步**（fetch → 快进 → push）。分支分叉时它会拒绝合并，而不是替你造一个合并提交——然后进「**解决分叉**」（见下）。
 - **贮藏**：把改动收起来，之后取回（pop / apply / drop）。
+
+## 分叉了怎么办
+
+本地和远端各有提交（「领先 N、落后 M」）时，git 本身会拒绝推送，拉取也会报 `Need to specify how to reconcile divergent branches` —— 这两句话都在说 git 的状态，不是你的仓库出了什么事。GitMate 把这一步变成一个可操作的面板：
+
+1. 顶部徽章旁出现 **解决分叉** 按钮；推送被拒、同步或拉取碰到分叉时，也会自动打开这个面板。
+2. 面板列出**两边各有什么**：本地独有提交、远端独有提交，以及**双方都改过的文件**（最可能冲突的那些）。
+3. **AI 建议**（调用模型的按钮标了 AI）读这些事实，给出「变基」还是「合并」的建议、置信度、理由和风险——它**只建议，不执行**。
+4. 你点 **变基到远端** 或 **合并远端**（AI 推荐的那个会高亮）。变基把本地独有提交重放到远端之上（线性历史，本地提交哈希会变）；合并生成一个合并提交，保留两侧历史。
+5. 遇到冲突就停下：面板与冲突区都会显示冲突文件，并出现 **继续** 与 **中止**。在编辑器里解决并暂存后点继续，完成这次合并或变基。
+6. 完成后按提示推送即可。
+
+拉取默认**只做快进**（`--ff-only`）：分叉时返回带两边计数的说明，而不是让 git 去猜策略；工具 `git_sync` 的 `pull` 可以显式给 `strategy: "merge" | "rebase"`。原来的「拉取」需要合并或变基时，也可以给 `strategy`。
+
+Agent 同样能做：`git_sync` 的 `action: "divergence"` 返回两边事实，`action: "reconcile"` 带 `strategy: "merge" | "rebase"`（或 `continue: true` 在解决冲突后继续），然后 `push`。
 
 ## 一个目录下多个仓库
 
@@ -144,6 +161,7 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 - **超大暂存改动**超过 `maxPromptBytes` 时模型只看到部分：生成、审阅、拆分、解释都会声明；审阅与拆分在面板上会标注，审阅的空结果不会说成「干净」。
 - **审阅行号只在补丁完整时校验**：补丁被截断时可见的 hunk 不是全部，行号原样保留（审阅头部会标注截断）。
 - **没有行级暂存**（不能只暂存某个 hunk 或某一行），也**没有 blame / bisect**。
+- **解决分叉**不会自动推送：合并/变基完成后仍需你点推送；AI 建议需要可用的模型，没有模型时面板照常可以手动变基或合并。
 - **历史与改动列表**随侧栏宽度自适应；多分支时图列上限 96px，可隐藏图表。
 
 ## 兼容性
@@ -156,7 +174,7 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 ## 开发
 
 ```sh
-node test/smoke.mjs     # 737 项断言，跑真实 git，不需要 DSH
+node test/smoke.mjs     # 804 项断言，跑真实 git，不需要 DSH
 ```
 
 CI 在 Node 22 / 24 上跑同一套断言（`.github/workflows/ci.yml`），并检查 `npm pack` 的产物包含 `lib/` 与 `cordis.patch.yml`、不夹带测试文件。

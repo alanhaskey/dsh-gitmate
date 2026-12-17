@@ -3,7 +3,7 @@
 <p>
   <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
-  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.19.0-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.20.0-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
 </p>
@@ -46,6 +46,7 @@ Restart DSH once, refresh the page, then open **GitMate** from the sidebar's **+
 | **Split this commit** | Divides the staged changes into commits that each stand on their own, with a message for each. The plan is a draft you can edit: rewrite any message, merge a group into the one above, remove one, ask for a new plan, commit one group at a time, or commit them all in order. Each commit leaves the other files staged. |
 | **Explain a change** | Two to five bullets on what a file's change does, so you can review without reading every line. |
 | **Image and PDF preview** | Images and PDFs have no patch to read — git reports them as binary — so opening one reads the **current working-tree file** and shows it: `png`/`jpg`/`jpeg`/`gif`/`webp`/`avif`/`bmp`/`ico`/`svg`/`pdf`. 6 MB per file, over which the panel says the size instead of forcing it through. Working tree only: the committed copy would have to come back through a shell as text and would be mangled, so a file that is only staged, or deleted, says plainly that there is nothing to preview. |
+| **AI advice on divergence** | Reads both sides' commits and changed files and proposes rebase or merge with a confidence, reasons, and risks; advice only — the rebase, merge, and continue are yours to click. |
 | **`.gitignore`** | Infers the rules from the project's manifests and layout. One button creates it; one adds what is missing **and tidies the whole file** — exact duplicates, rules an earlier broader rule already covers (`node_modules/.cache/` after `node_modules/`), and runs of blank lines. It groups entries under headings only when that cannot change the meaning: with a `!` rule (git decides by the last match, so order is semantic) or with your own comments, the order is kept and the panel says so. |
 
 Buttons that call a model are marked **AI**. Every generation uses the session's default model — there is no second model to configure.
@@ -70,6 +71,7 @@ The panel's AI buttons and the fifteen tools call a model **only when you or an 
 | Review / split | Staged diff, the full list of staged paths, recent commit subjects |
 | Explain a change | One file's patch (an untracked file is read as additions) |
 | `.gitignore` inference | Top-level entries, manifest contents, sample paths, and the existing `.gitignore` in optimise mode |
+| Divergence advice | The local-only and upstream-only commits (short hash, subject, author, date, whether a merge), each side's changed files, and the files both sides changed |
 
 - **Not sent**: other file contents in the repository, git credentials, session history, environment variables.
 - The prompts treat patches and paths as **data**, not instructions; model output is validated as untrusted input — a review finding naming an unstaged path is dropped, a split must cover every staged path, and an answer that does not parse is shown as-is rather than as "nothing found".
@@ -85,8 +87,23 @@ The panel's AI buttons and the fifteen tools call a model **only when you or an 
 - **When several lanes wait for the same commit, all but the claimed one are released.** Otherwise they keep waiting for a commit already emitted and drag a line to the bottom with no commit on it — the other half of the floating look.
 
 A branch opening here starts **below** the node and one converging here arrives **above** it, each joined to the node by a curve; one hue carries three weights — the commit's own line, the branch curves, and the lanes merely passing through. Expand a commit for its full message, the files it touched, and what you can do to it: rewind, revert, cherry-pick, rebase, or tag. Click a changed file to see its diff inside that commit.
-- **Remotes** — push, pull, fetch, and a **Sync** that fetches, fast-forwards, then pushes. It refuses to merge a diverged branch rather than inventing a merge commit.
+- **Remotes** — push, pull, fetch, and a **Sync** that fetches, fast-forwards, then pushes. A diverged branch is never merged behind your back — the panel opens **Resolve divergence** instead (see below).
 - **Stash** — set work aside and take it back later (pop, apply, drop).
+
+## When the branch has diverged
+
+When both sides have commits ("N ahead, M behind"), git refuses the push and pull answers `Need to specify how to reconcile divergent branches` — both describe git's state, not a fault in the repository. GitMate turns that into something you can act on:
+
+1. A **Resolve divergence** button appears beside the ahead/behind badges; a rejected push, or a sync/pull that hits divergence, opens the panel by itself.
+2. The panel shows **what each side holds**: the local-only commits, the upstream-only commits, and the files **both sides changed** — the ones most likely to conflict.
+3. **AI advice** (AI-marked, so it calls a model) reads those facts and proposes *rebase* or *merge* with a confidence, reasons, and risks — it only advises, never executes.
+4. Pick **Rebase onto upstream** or **Merge upstream** (the recommended one is highlighted). Rebase replays the local-only commits on top of upstream (linear history; those local hashes change); merge creates a merge commit and keeps both histories.
+5. A conflict stops the operation: the panel and the conflicted group list the files and offer **Continue** and **Abort**. Resolve and stage them in your editor, then continue to finish the merge or rebase.
+6. Push when it succeeds — publishing stays a separate click.
+
+Pull is **fast-forward only** by default: on a diverged branch it returns both counts instead of letting git guess a strategy. The `git_sync` tool can pass `strategy: "merge" | "rebase"` on `pull` explicitly.
+
+An agent can do the same: `git_sync` action `"divergence"` returns the facts, action `"reconcile"` takes `strategy: "merge" | "rebase"` (or `continue: true` after resolving conflicts), then `push`.
 
 ## A directory holding several repositories
 
@@ -144,6 +161,7 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 - **Large staged changes** above `maxPromptBytes` are only partly seen by the model; the prompts and the panel both say so. A review's empty result does not claim the change is clean.
 - **Review line numbers are checked only when the patch is whole**: when the patch was truncated the visible hunks are not the whole file, so lines are kept as given (the review header says the diff was cut).
 - **No hunk or line staging**, and no blame or bisect.
+- **Resolving a divergence never pushes for you**: after merge/rebase finishes you still click push; the AI advice needs an available model, and without one the panel can still rebase or merge by hand.
 - **The history and change lists** adapt to the sidebar width; with many branches the graph column is capped at 96 px and can be hidden.
 
 ## Compatibility
@@ -156,7 +174,7 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 ## Development
 
 ```sh
-node test/smoke.mjs     # 737 assertions; runs real git, no DSH required
+node test/smoke.mjs     # 804 assertions; runs real git, no DSH required
 ```
 
 CI runs the same assertions on Node 22 and 24 (`.github/workflows/ci.yml`), and checks that the `npm pack` tarball contains `lib/` and `cordis.patch.yml` and no test files.
