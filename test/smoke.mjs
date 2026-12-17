@@ -1267,6 +1267,7 @@ try {
           ['a detached HEAD', at({ status: { ...repoStatus, detached: true, branch: '', upstream: '', operation: '' }, branches: [] })],
           ['a missing identity', at({ status: { ...repoStatus, identityConfigured: false }, identity: { userName: '', userEmail: '', scope: 'local' } })],
           ['the changes view', at({ ...filledNamed, view: 'changes' })],
+          ['the default changes view (no overlay)', at({ ...filledNamed, view: 'changes', review: null, split: null })],
           ['the settings view', at({ ...filledNamed, view: 'settings' })],
           ['the history view', at({ ...filledNamed, view: 'history' })],
           ['the review in place of the list', at({ ...filledNamed, view: 'changes' })],
@@ -1566,6 +1567,34 @@ try {
       renderFor('a diverged branch').classes.has('dsg-badge-action') &&
         renderFor('a diverged branch').classes.has('dsg-badge'),
       [...renderFor('a diverged branch').classes].filter((name) => name.includes('badge')),
+    );
+
+    // 1.21.0 redrew the default views as cards on a tinted canvas — the same
+    // rhythm as the reconcile page. These are the wrapper and container classes
+    // the stylesheet hangs on, so a later edit cannot silently unwrap a page.
+    const changesClasses = renderFor('the default changes view (no overlay)').classes;
+    check(
+      'the changes view sits on a page of section cards',
+      changesClasses.has('dsg-page') && changesClasses.has('dsg-section') && changesClasses.has('dsg-row'),
+      [...changesClasses].filter((name) => name === 'dsg-page' || name === 'dsg-section' || name === 'dsg-row'),
+    );
+    const historyClasses = renderFor('the history view').classes;
+    check(
+      'the history view cards its toolbar and its commit list',
+      historyClasses.has('dsg-page') && historyClasses.has('dsg-htop') && historyClasses.has('dsg-hlist'),
+      [...historyClasses].filter((name) => name.startsWith('dsg-h') || name === 'dsg-page').slice(0, 8),
+    );
+    const settingsClasses = renderFor('the settings view').classes;
+    check(
+      'the settings view groups its fields into cards',
+      settingsClasses.has('dsg-page') && settingsClasses.has('dsg-form-card') && !settingsClasses.has('dsg-divider'),
+      [...settingsClasses].filter((name) => name.startsWith('dsg-form')).slice(0, 8),
+    );
+    const reviewClasses = renderFor('the review in place of the list').classes;
+    check(
+      'a review keeps its findings in one card',
+      reviewClasses.has('dsg-findings') && reviewClasses.has('dsg-body-page'),
+      [...reviewClasses].filter((name) => name.startsWith('dsg-finding')).slice(0, 8),
     );
     const reconcileScreen = screenFor('resolving a divergence');
     check(
@@ -2327,6 +2356,15 @@ try {
     !/#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(stylesheet),
     (stylesheet.match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g) ?? []).slice(0, 5),
   );
+  // The redraw leans on new wrapper classes (dsg-page, dsg-htop, dsg-hlist,
+  // dsg-form-card, dsg-findings...). A typo in one of them would leave a page
+  // quietly unstyled, which no text assertion would notice.
+  const styledClasses = new Set([...stylesheet.matchAll(/\.(dsg-[a-z0-9-]+)/g)].map((match) => match[1]));
+  const namedClasses = new Set([...clientSourceForStyles.replace(stylesheet, '').matchAll(/dsg-[a-z0-9-]+/g)].map((match) => match[0]));
+  // Two families complete their class name at runtime from a severity/strategy.
+  const dynamicClasses = new Set(['dsg-sev-', 'dsg-suggest-']);
+  const unstyledClasses = [...namedClasses].filter((name) => !dynamicClasses.has(name) && !styledClasses.has(name));
+  check('every class the panel markup names has a stylesheet rule', unstyledClasses.length === 0, unstyledClasses);
 
   section('package manifest agrees with itself');
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

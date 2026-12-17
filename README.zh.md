@@ -3,7 +3,7 @@
 <p>
   <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
-  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.20.1-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.21.0-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
 </p>
@@ -33,6 +33,7 @@ dsh plugin --profile web add github:alanhaskey/dsh-gitmate
 - **四组**：冲突 / 已暂存 / 改动 / 未跟踪。每行是「**改动类型用文字**（修改 / 删除 / 新增）+ 路径 + 该文件 `+N −M`」，行内可暂存、取消暂存、丢弃，任何破坏性操作都要二次确认。
 - **按编辑器的方式看差异**：左右两个行号栏、`+`/`−` 标记、整行淡色底，被替换的行只给**真正变化的那一段**加深底色。点文件就地展开，再点收拢；hunk 上下文可以从 3 行展开到 24 行。
 - **列表级操作只有一行**，而且按需出现，按钮里带着各自的数量。
+- **画布上的卡片**：每个改动分组、提交、审阅发现、拆分方案和设置分区都是一张带边框的圆角卡片，铺在淡色的列表区上；状态词、分支/标签、筛选框和主按钮是胶囊；差异是分组卡片里的内嵌子卡（hunk 头也是小胶囊）；提交区独立成卡，分割线是居中的短握把——和「解决分叉」页同一套视觉语言。
 - **修订上次提交**：把暂存的改动折进上一个提交；说明框留空就保留原说明。
 - 列表与提交区之间是**可拖动的分割线**，拖动改变说明框高度。
 - **正在忙的时候面板会说话**：每个操作都显示一个转圈提示并写明在做什么（「正在提交…」「正在审阅暂存的改动…」），而不是只把按钮变灰。提示和消息一样固定在**列表区底部、分割线上方**，不会盖住提交区。
@@ -174,7 +175,7 @@ Agent 同样能做：`git_sync` 的 `action: "divergence"` 返回两边事实，
 ## 开发
 
 ```sh
-node test/smoke.mjs     # 810 项断言，跑真实 git，不需要 DSH
+node test/smoke.mjs     # 815 项断言，跑真实 git，不需要 DSH
 ```
 
 CI 在 Node 22 / 24 上跑同一套断言（`.github/workflows/ci.yml`），并检查 `npm pack` 的产物包含 `lib/` 与 `cordis.patch.yml`、不夹带测试文件。

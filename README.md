@@ -3,7 +3,7 @@
 <p>
   <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
-  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.20.1-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.21.0-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
 </p>
@@ -33,6 +33,7 @@ Restart DSH once, refresh the page, then open **GitMate** from the sidebar's **+
 - **Four groups** — conflicts, staged, changes, untracked. Each row shows the kind in words, the path, and that file's `+N −M`. Row actions stage, unstage, and discard, with a second click for anything destructive.
 - **Diffs like an editor** — two line-number gutters, `+`/`−` markers, tinted rows, and only the changed span of a replaced line marked. Click a file to expand it in place; click again to collapse. Widen the context from 3 lines to 24 when a hunk needs more of the file.
 - **One row of list actions**, shown only when they would do something, with the counts in the labels.
+- **Cards on a canvas** — each change group, commit, review finding, split plan, and settings section is a bordered, rounded card on a tinted list area; status words, refs, filter fields, and the primary action are pills; a diff is an inset card inside its group (with a pill for the hunk header); the commit box is its own card and the splitter is a short centred grip — the same visual language as the divergence panel.
 - **Amend** — fold the staged changes into the previous commit; leaving the message box empty keeps the existing message.
 - **A draggable splitter** between the list and the commit card resizes the message box.
 - **A panel that is working says so** — every operation shows a turning indicator and names itself ("Committing…", "Reviewing the staged changes…") instead of only greying its buttons out. It sits with the messages at the foot of the list, above the splitter, so it never covers the commit box.
@@ -174,7 +175,7 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 ## Development
 
 ```sh
-node test/smoke.mjs     # 810 assertions; runs real git, no DSH required
+node test/smoke.mjs     # 815 assertions; runs real git, no DSH required
 ```
 
 CI runs the same assertions on Node 22 and 24 (`.github/workflows/ci.yml`), and checks that the `npm pack` tarball contains `lib/` and `cordis.patch.yml` and no test files.
