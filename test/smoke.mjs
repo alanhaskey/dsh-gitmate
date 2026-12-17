@@ -1349,7 +1349,7 @@ try {
               view: 'changes',
               review: null,
               split: null,
-              status: { ...repoStatus, ahead: 2, behind: 3 },
+              status: { ...repoStatus, ahead: 2, behind: 3, operation: '', conflicted: [] },
             }),
           ],
           [
@@ -1359,7 +1359,7 @@ try {
               view: 'changes',
               review: null,
               split: null,
-              status: { ...repoStatus, ahead: 2, behind: 3 },
+              status: { ...repoStatus, ahead: 2, behind: 3, operation: '', conflicted: [] },
               reconcile: {
                 facts: {
                   ok: true,
@@ -1406,6 +1406,52 @@ try {
                   local: [{ hash: 'l1', shortHash: 'aaa1111', subject: 'feat: local commit one', merges: false }],
                   remote: [{ hash: 'r1', shortHash: 'ccc3333', subject: 'fix: upstream commit', merges: false }],
                   overlap: ['shared.js'],
+                },
+                advice: null,
+              },
+            }),
+          ],
+          [
+            'resolving a divergence with conflicts staged',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              review: null,
+              split: null,
+              status: { ...repoStatus, ahead: 2, behind: 3, operation: 'rebase', conflicted: [] },
+              reconcile: {
+                facts: {
+                  ok: true,
+                  branch: 'feat-x',
+                  upstream: 'origin/feat-x',
+                  ahead: 2,
+                  behind: 3,
+                  local: [{ hash: 'l1', shortHash: 'aaa1111', subject: 'feat: local commit one', merges: false }],
+                  remote: [{ hash: 'r1', shortHash: 'ccc3333', subject: 'fix: upstream commit', merges: false }],
+                  overlap: [],
+                },
+                advice: null,
+              },
+            }),
+          ],
+          [
+            'a divergence already settled',
+            at({
+              ...filledNamed,
+              view: 'changes',
+              review: null,
+              split: null,
+              status: { ...repoStatus, ahead: 2, behind: 0, operation: '', conflicted: [] },
+              reconcile: {
+                facts: {
+                  ok: true,
+                  branch: 'feat-x',
+                  upstream: 'origin/feat-x',
+                  ahead: 2,
+                  behind: 0,
+                  local: [{ hash: 'l1', shortHash: 'aaa1111', subject: 'feat: local commit one', merges: false }],
+                  remote: [],
+                  overlap: [],
                 },
                 advice: null,
               },
@@ -1515,6 +1561,12 @@ try {
     );
     const divergedScreen = screenFor('a diverged branch');
     check('a diverged branch shows the resolve button beside its badges', divergedScreen.includes('reconcileOpen'), divergedScreen.slice(0, 200));
+    check(
+      'the resolve action is a pill in the same family as the ahead/behind badges',
+      renderFor('a diverged branch').classes.has('dsg-badge-action') &&
+        renderFor('a diverged branch').classes.has('dsg-badge'),
+      [...renderFor('a diverged branch').classes].filter((name) => name.includes('badge')),
+    );
     const reconcileScreen = screenFor('resolving a divergence');
     check(
       'the reconcile panel lists both sides',
@@ -1540,8 +1592,39 @@ try {
     const reconcileConflictScreen = screenFor('resolving a divergence stopped on conflicts');
     check(
       'a reconcile stopped on conflicts offers continue and abort',
-      reconcileConflictScreen.includes('reconcileConflicts') && reconcileConflictScreen.includes('resume') && reconcileConflictScreen.includes('abort'),
+      reconcileConflictScreen.includes('reconcileConflicts') &&
+        reconcileConflictScreen.includes('reconcileConflictTitle') &&
+        reconcileConflictScreen.includes('resume') &&
+        reconcileConflictScreen.includes('abort'),
       reconcileConflictScreen.slice(0, 260),
+    );
+    check(
+      'during a stopped reconcile the merge and rebase choices are not offered',
+      !reconcileConflictScreen.includes('reconcileRebase') && !reconcileConflictScreen.includes('reconcileMerge'),
+      reconcileConflictScreen.slice(0, 260),
+    );
+    check(
+      'and the commit box is hidden while reconciling',
+      readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8').includes('view === \'changes\' && reconcile === null ? commitBox : null'),
+      'commit box still shows',
+      reconcileConflictScreen.slice(0, 260),
+    );
+    const stagedConflicts = screenFor('resolving a divergence with conflicts staged');
+    check(
+      'once every conflict is staged the panel says so and marks continue as ready',
+      stagedConflicts.includes('reconcileReadyTitle') && stagedConflicts.includes('reconcileReadyContinue') && stagedConflicts.includes('resume'),
+      stagedConflicts.slice(0, 220),
+    );
+    check(
+      'and no rebase/merge choice is offered while the operation is in progress',
+      !stagedConflicts.includes('reconcileRebase') && !stagedConflicts.includes('reconcileMerge'),
+      stagedConflicts.slice(0, 220),
+    );
+    const settled = screenFor('a divergence already settled');
+    check(
+      'a branch that no longer diverges says so instead of offering dead actions',
+      settled.includes('reconcileUpToDate') && !settled.includes('reconcileRebase') && !settled.includes('reconcileMerge'),
+      settled.slice(0, 220),
     );
     const anchoredScreen = renderFor('a file opened at a finding line');
     check(
