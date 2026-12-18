@@ -3,7 +3,7 @@
 <p>
   <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
-  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.21.1-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.21.2-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
 </p>
@@ -168,14 +168,14 @@ Settings live in this plugin's own row in `cordis.patch.yml`, so they survive up
 ## Compatibility
 
 - **Verified on**: DSH Desktop NEXT `2.0.27-next` (`@deepseek-ai/dsh-llm` `0.3.0-rc.1`), Node.js `^22.19.0 || >=24.0.0`.
-- The Host half uses only DSH's public extension surface: `inject: ['tools', 'shell']`, and `llm`, `agentDefaultModel`, `connection`, `configEditor` read through `ctx.get(...)`; model calls use `llm.stream({ provider, model, system, messages, maxTokens, signal })` (matching `GenerateOptions` in `@deepseek-ai/dsh-llm`) and `agentDefaultModel.currentSelection()`. **There is no runtime dependency on any `@deepseek-ai/dsh-*` package.**
+- The Host half uses only DSH's public extension surface: `inject: ['tools', 'shell']`, and `llm`, `agentDefaultModel`, `connection`, `configEditor` read through `ctx.get(...)`; model calls use `llm.stream({ provider, model, system, messages, maxTokens, signal })` (matching `GenerateOptions` in `@deepseek-ai/dsh-llm`) and `agentDefaultModel.currentSelection()`; when available it also calls `llm.resolveModelInfo(provider, model)` to widen `maxTokens` for a route that reasons by default (a missing or failing query falls back to the plain budget). **There is no runtime dependency on any `@deepseek-ai/dsh-*` package.**
 - The browser half registers through `window.__ModuleLoader__.load`; `react` is provided by the Host. **No build step and no third-party dependencies.**
 - **There is no per-version compatibility matrix**: this release was verified in the environment above. If a DSH upgrade changes an interface, the panel and tools return an error that names it rather than failing silently — please open an issue with that message (see the release history in [CHANGELOG.md](CHANGELOG.md)).
 
 ## Development
 
 ```sh
-node test/smoke.mjs     # 816 assertions; runs real git, no DSH required
+node test/smoke.mjs     # 824 assertions; runs real git, no DSH required
 ```
 
 CI runs the same assertions on Node 22 and 24 (`.github/workflows/ci.yml`), and checks that the `npm pack` tarball contains `lib/` and `cordis.patch.yml` and no test files.

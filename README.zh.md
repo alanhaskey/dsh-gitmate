@@ -3,7 +3,7 @@
 <p>
   <a href="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alanhaskey/dsh-gitmate/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/alanhaskey/dsh-gitmate/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alanhaskey/dsh-gitmate"></a>
-  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.21.1-blue"></a>
+  <a href="CHANGELOG.md"><img alt="Changelog" src="https://img.shields.io/badge/changelog-v1.21.2-blue"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/alanhaskey/dsh-gitmate"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-brightgreen">
 </p>
@@ -168,14 +168,14 @@ Agent 同样能做：`git_sync` 的 `action: "divergence"` 返回两边事实，
 ## 兼容性
 
 - **验证环境**：DSH Desktop NEXT `2.0.27-next`（`@deepseek-ai/dsh-llm` `0.3.0-rc.1`），Node.js `^22.19.0 || >=24.0.0`。
-- Host 侧只用 DSH 的公开扩展面：`inject: ['tools', 'shell']`，以及经 `ctx.get(...)` 读取的 `llm`、`agentDefaultModel`、`connection`、`configEditor` 等；模型调用使用 `llm.stream({ provider, model, system, messages, maxTokens, signal })`（与 `@deepseek-ai/dsh-llm` 的 `GenerateOptions` 对齐）和 `agentDefaultModel.currentSelection()`。**没有对 `@deepseek-ai/dsh-*` 包的运行时依赖**。
+- Host 侧只用 DSH 的公开扩展面：`inject: ['tools', 'shell']`，以及经 `ctx.get(...)` 读取的 `llm`、`agentDefaultModel`、`connection`、`configEditor` 等；模型调用使用 `llm.stream({ provider, model, system, messages, maxTokens, signal })`（与 `@deepseek-ai/dsh-llm` 的 `GenerateOptions` 对齐）和 `agentDefaultModel.currentSelection()`；并可选调用 `llm.resolveModelInfo(provider, model)`，在路由默认开推理时把 `maxTokens` 放大（查询不到就退回普通预算）。**没有对 `@deepseek-ai/dsh-*` 包的运行时依赖**。
 - 浏览器端通过 `window.__ModuleLoader__.load` 注册，`react` 由 Host 提供，**没有构建步骤、没有第三方依赖**。
 - **没有逐版本兼容矩阵**：本版在上述环境实测通过。DSH 升级后如果某个接口变了，面板与工具会返回带原因的错误而不是静默失效——请带着错误信息提 issue（见 [CHANGELOG.md](CHANGELOG.md) 里的版本记录）。
 
 ## 开发
 
 ```sh
-node test/smoke.mjs     # 816 项断言，跑真实 git，不需要 DSH
+node test/smoke.mjs     # 824 项断言，跑真实 git，不需要 DSH
 ```
 
 CI 在 Node 22 / 24 上跑同一套断言（`.github/workflows/ci.yml`），并检查 `npm pack` 的产物包含 `lib/` 与 `cordis.patch.yml`、不夹带测试文件。

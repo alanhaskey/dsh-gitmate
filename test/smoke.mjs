@@ -3893,13 +3893,71 @@ try {
   ];
   const emptySink = [];
   const recovered = await explainOnce(reasoningOnly, emptySink);
-  check('a model that spent its budget thinking is retried', emptySink.length === 2, emptySink.length);
+  check('a model that spent its budget thinking is retried', emptySink.length === 3, emptySink.length);
   check('and the retry asks for more room', emptySink[1].maxTokens === emptySink[0].maxTokens * 2, {
     first: emptySink[0].maxTokens,
     second: emptySink[1].maxTokens,
   });
+  check('and so does the third attempt', emptySink[2].maxTokens === emptySink[1].maxTokens * 2, emptySink.map((call) => call.maxTokens));
   check('still failing, it names the real cause', recovered.ok === false && /budget/.test(recovered.error), recovered.error);
+  check(
+    'the cause quotes the largest budget it actually tried, not the first',
+    recovered.error.includes('8000-token budget') && recovered.error.includes('700 reasoning tokens'),
+    recovered.error,
+  );
   check('rather than blaming an empty answer', !/empty explanation/.test(recovered.error), recovered.error);
+
+  section('a reasoning route budgets for the thinking before the answer');
+  // The user's error: the split call's 4000-token allowance was spent entirely
+  // on reasoning tokens (they share the same allowance), so no answer was
+  // written. A route whose model reports reasoning at its default effort starts
+  // with four times the visible-answer budget.
+  const reasoningInfo = { reasoning: { efforts: [{ id: 'max', name: 'Max' }], defaultEffort: 'max' } };
+  const routeBudget = async (info) => {
+    const sink = [];
+    const answer = await generateCommitMessage({
+      llm: {
+        resolveModelInfo: async () => info,
+        stream: async function* (request) {
+          sink.push(request.maxTokens);
+          yield { type: 'text-delta', index: 0, text: 'feat: add a thing' };
+          yield { type: 'finish', reason: { kind: 'stop' } };
+        },
+      },
+      route: draftRoute,
+      bundle: sampleBundle,
+    });
+    return { answer, sink };
+  };
+  const reasoned = await routeBudget(reasoningInfo);
+  check('a reasoning model gets four times the message budget', reasoned.sink.length === 1 && reasoned.sink[0] === 8000, reasoned.sink);
+  check('and it still returns the answer', reasoned.answer.ok === true && reasoned.answer.message.includes('add a thing'), reasoned.answer);
+  const offReasoning = await routeBudget({ reasoning: { efforts: [{ id: 'off', name: 'Off' }], defaultEffort: 'off' } });
+  check('a route with reasoning off keeps the plain budget', offReasoning.sink[0] === 2000, offReasoning.sink);
+  const noMetadata = await routeBudget(undefined);
+  check('and unknown metadata never breaks the call', noMetadata.answer.ok === true, noMetadata.answer);
+  // Stubs without resolveModelInfo (older adapters, and every other call below)
+  // keep their plain budget — a missing model-info method is not an error.
+
+  const exhaustedSink = [];
+  const exhausted = await generateCommitMessage({
+    llm: {
+      resolveModelInfo: async () => reasoningInfo,
+      stream: async function* (request) {
+        exhaustedSink.push(request.maxTokens);
+        yield { type: 'usage', usage: { inputTokens: 500, outputTokens: 400, reasoningTokens: 400 } };
+        yield { type: 'finish', reason: { kind: 'max-tokens' } };
+      },
+    },
+    route: draftRoute,
+    bundle: sampleBundle,
+  });
+  check('a reasoning route that never gets to answer climbs from its larger start', exhaustedSink.join(',') === '8000,16000,32000', exhaustedSink);
+  check(
+    'and the final error quotes the largest budget it tried',
+    exhausted.ok === false && exhausted.error.includes('32000-token budget') && exhausted.error.includes('400 reasoning tokens'),
+    exhausted.error,
+  );
 
   // the retry succeeds when the second attempt has room
   let call = 0;
